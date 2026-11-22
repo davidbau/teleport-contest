@@ -631,6 +631,42 @@ port bugs that our C recorder can expose. More likely the organizers' recorder b
 from ours on some input (C2JS-063 lists known Linux/macOS differences; C2JS-064 rules out the new
 006). Generators: `tools/fuzz/`.
 
+**Nov 21 (after run 8, 55/56; one session left).** All against C, all matching:
+
+| Set | Generator | Sessions | Fail |
+|---|---|---|---|
+| Tutorial, random play; 108 leave by `#quit` | `gen-tutorial.py` | 240 | 0 |
+| Tutorial walkthroughs (`^T` to spellbook, potion, boulders, portals, trap door, stairs) | `gen-tutorial-poi.py` | 310 | 0 |
+| Wizard-mode scenarios built step by step for never-run functions | `scen.py`, `scenarios1.py`, `scenarios2.py` | 46 | 0 |
+| Random play on named special levels (`^V ?` + menu search), half with save/restore | `gen-special.py` | 312 | 0 |
+| Random play under the public sessions' own rc files, half in explore mode | `gen-pubrc.py` | 306 | 0 |
+
+Coverage (`tools/coverage/fncov.mjs`, V8 call counts over 3,019 local recordings): 5,613 of 7,217
+named functions in `js/generated` ran. Leaving out save-field, config, window, Lua and debug
+code leaves 383 gameplay functions; the sets above reach about 150 of them. Not a lead: a Lua
+"not enough memory" in `__gc` is `lua_gc` returning -1 while collecting, so `nhl_getmeminuse`
+reads -1025 and refuses; C does the same. The hand-written literal offsets left in
+`js/lua-js` (`gu`+8, `gu`+192, `svm`+8, `u`+0) are all right.
+
+**Hidden state (patch 009 dumps, `tools/oracle-diff.mjs`).** 3,601 local recordings re-recorded
+with `TELEPORT_RECORD_STATE=1` and compared field by field at every step (hero, every monster's
+hp/position/tameness/strategy, inventory): all match. The JS side needs a hook in `harness.mjs`
+and `jsmain.js` (`.cache/state/statedump-hook.patch`, not committed). Patch 009 segfaults before
+the hero exists (`ACURR` through a null `youmonst.data`), so 312 sessions with interactive
+character selection, like 5 of the 44 public ones, recorded no state. A guarded C build
+(`.cache/inst3`) and the same guard in `allmain.js` write `{"pregame":1}` there instead, and all
+312 match.
+
+**Heap garbage.** 1,255 inputs (public, extra, fuzz, scenario, special-level, public-rc)
+re-recorded with `MallocPreScribble=1 MallocScribble=1` all still pass, so C reads no
+uninitialized heap there. Checked with a test program: pre-scribble works under
+`sandbox-exec` (new blocks read 0xaa), but on this macOS freed small blocks still read 0, so
+use-after-free isn't covered by this test.
+
+The leaderboard puts about 2 steps of wrong RNG in the failing session. Most sessions end
+`\ ^X ss:`, so those are likely the last two searches: state goes wrong earlier without
+touching RNG, and the monster moves of the last turns show it.
+
 Next: features in the 284 that a held-out session could reach (`shade_glare`, `invoke_taming`,
 `invoke_charge_obj`, `throne_mon_sound`, `chat_with_nemesis`, `leaddead`, `charm_snakes`,
 `create_polymon`, `food_substitution`, `book_substitution`, `bee_eat_jelly`, `silver_sears`,

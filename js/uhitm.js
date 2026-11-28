@@ -300,6 +300,7 @@ import { nonliving } from './makemon.js';
 import { u_teleport_mon } from './teleport.js';
 import { pline_mon } from './display.js';
 import { shieldeff } from './display.js';
+import { cloneu } from './mhitu.js';
 
 const invlet_basic = 52; /* C ref: invent.c */
 
@@ -484,8 +485,16 @@ async function mhitm_ad_phys(magr, mattk, mdef, mhm) {
                         /* relevant 'metal' objects are scalpel and tsurugi */
                         || objects[otmp.otyp].oc_material === METAL)
                     && (u.umonnum === M.PM_BLACK_PUDDING
-                        || u.umonnum === M.PM_BROWN_PUDDING))
-                    throw new Error('mhitm_ad_phys(): cloneu() not ported yet');
+                        || u.umonnum === M.PM_BROWN_PUDDING)) {
+                    if (tmp > 1)
+                        await exercise(A_STR, false);
+                    /* inflict damage now; we know it can't be fatal */
+                    u.mh -= tmp;
+                    game.disp_botl = true;
+                    mhm.damage = 0; /* don't inflict more damage below */
+                    if (cloneu())
+                        await You(`divide as ${mon_nam(magr)} hits you!`);
+                }
                 await rustm(game.youmonst, otmp);
                 if (was_poisoned && game.mhitu_dieroll <= 5) {
                     /* similar to mhitm_really_poison, but we don't use the

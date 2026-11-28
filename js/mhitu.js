@@ -195,6 +195,11 @@ import { M_ATTK_DEF_DIED as M_ATTK_DEF_DIED_MU,
 import { mon_to_stone as mon_to_stone_pu } from './mon.js';
 import { drain_item as drain_item_pu } from './zap.js';
 import { W_ARMG as W_ARMG_PU, ERODE_CORRODE as ERODE_CORRODE_PU } from './const.js';
+import { makemon as makemon_cu } from './makemon.js';
+import { christen_monst } from './do_name.js';
+import { initedog } from './dog.js';
+import { monsndx as monsndx_cu } from './mondata.js';
+import { NO_MINVENT, MM_EDOG, MM_NOMSG as MM_NOMSG_CU, G_EXTINCT as G_EXTINCT_CU } from './const.js';
 
 /* C ref: global.h LARGEST_INT */
 const LARGEST_INT = 32767;
@@ -2722,3 +2727,28 @@ async function assess_dmg_mu(mtmp, tmp) {
 }
 
 void mon_currwep; void Blind; void AT_GAZE;
+
+// C ref: mhitu.c cloneu()
+export function cloneu() {
+    const u = game.u;
+    let mon;
+    const mndx = monsndx_cu(game.youmonst.data);
+
+    if (u.mh <= 1)
+        return null;
+    if (game.mvitals[mndx].mvflags & G_EXTINCT_CU)
+        return null;
+    mon = makemon_cu(game.youmonst.data, u.ux, u.uy,
+                     NO_MINVENT | MM_EDOG | MM_NOMSG_CU);
+    if (!mon)
+        return null;
+    mon.mcloned = 1;
+    mon = christen_monst(mon, game.plname);
+    initedog(mon, true);
+    mon.m_lev = game.youmonst.data.mlevel;
+    mon.mhpmax = u.mhmax;
+    mon.mhp = Math.trunc(u.mh / 2);
+    u.mh -= mon.mhp;
+    game.disp_botl = true;
+    return mon;
+}

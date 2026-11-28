@@ -89,6 +89,13 @@ import { region_danger } from './region.js';
 import { Blind, Glib, Invisible, Levitation, Flying } from './youprop.js';
 import { Upolyd, Role_if, ParanoidRemove } from './const.js';
 import { uprop } from './youprop.js';
+import { Invis as Invis_rg, HSee_invisible as HSee_invisible_rg, HInvis as HInvis_rg,
+         BInvis as BInvis_rg, HLevitation as HLevitation_rg,
+         BLevitation as BLevitation_rg } from './youprop.js';
+import { set_mimic_blocking as set_mimic_blocking_rg,
+         self_invis_message as self_invis_message_rg } from './potion.js';
+import { extremeattr } from './attrib.js';
+import { A_STR as A_STR_RG, A_CON as A_CON_RG } from './const.js';
 import { setnotworn as setnotworn_dw } from './worn.js';
 import { arti_light_description } from './light.js';
 import { Yname2, otense } from './objnam.js';
@@ -1001,9 +1008,31 @@ export async function Blindf_off(otmp) {
     }
 }
 
-// C ref: do_wear.c Ring_on() -- rings whose effect is only the
-// extrinsic property so far
-export function Ring_on(obj) {
+// C ref: do_wear.c adjust_attrib()
+/* for ring of gain strength/gain constitution/adornment */
+function adjust_attrib(obj, which, val) {
+    let old_attrib;
+    let observable;
+
+    old_attrib = ACURR(which);
+    game.u.abon.a[which] += val; /* ABON(which) += val */
+    observable = (old_attrib !== ACURR(which));
+    /* if didn't change, usually means ring is +0 but might
+        be because nonzero couldn't go below min or above max;
+        learn +0 enchantment if attribute value is not stuck
+        at a limit [and ring has been seen and its type is
+        already discovered, both handled by learnring()] */
+    if (observable || !extremeattr(which))
+        learnring(obj, observable);
+    game.disp_botl = true; /* disp.botl = TRUE */
+}
+
+// C ref: do_wear.c Ring_on()
+export async function Ring_on(obj) {
+    const u = game.u;
+    let oldprop = uprop(objects[obj.otyp].oc_oprop).extrinsic;
+    let observable;
+
     /* make sure ring isn't wielded; can't use remove_worn_item()
        here because it has already been set worn in a ring slot */
     if (obj === game.uwep)
@@ -1012,6 +1041,11 @@ export function Ring_on(obj) {
         setuswapwep(null);
     else if (obj === game.uquiver)
         setuqwep(null);
+
+    /* only mask out W_RING when we don't have both
+       left and right rings of the same type */
+    if ((oldprop & W_RING) !== W_RING)
+        oldprop &= ~W_RING;
 
     switch (obj.otyp) {
     case O.RIN_TELEPORTATION:
@@ -1034,8 +1068,68 @@ export function Ring_on(obj) {
     case O.MEAT_RING:
         /* wearing a meat ring does not affect vegan conduct */
         break;
-    default:
-        throw new Error('Ring_on(): this ring\'s effect is not ported yet');
+    case O.RIN_STEALTH:
+        await toggle_stealth(obj, oldprop, true);
+        break;
+    case O.RIN_WARNING:
+        see_monsters();
+        break;
+    case O.RIN_SEE_INVISIBLE:
+        /* can now see invisible monsters */
+        set_mimic_blocking_rg(); /* do special mimic handling */
+        see_monsters();
+
+        if (Invis_rg() && !oldprop && !HSee_invisible_rg() && !Blind()) {
+            newsym(u.ux, u.uy);
+            await pline("Suddenly you are transparent, but there!");
+            learnring(obj, true);
+        }
+        break;
+    case O.RIN_INVISIBILITY:
+        if (!oldprop && !HInvis_rg() && !BInvis_rg() && !Blind()) {
+            learnring(obj, true);
+            newsym(u.ux, u.uy);
+            await self_invis_message_rg();
+        }
+        break;
+    case O.RIN_LEVITATION:
+        if (!oldprop && !HLevitation_rg()
+            && !((BLevitation_rg() || 0) & FROMOUTSIDE_BO)) {
+            await float_up_dw();
+            learnring(obj, true);
+            if (Levitation())
+                await spoteffects_bo(false); /* for sinks */
+        } else {
+            float_vs_flight(); /* maybe toggle (BFlying & I_SPECIAL) */
+        }
+        break;
+    case O.RIN_GAIN_STRENGTH:
+        adjust_attrib(obj, A_STR_RG, obj.spe);
+        break;
+    case O.RIN_GAIN_CONSTITUTION:
+        adjust_attrib(obj, A_CON_RG, obj.spe);
+        break;
+    case O.RIN_ADORNMENT:
+        adjust_attrib(obj, A_CHA, obj.spe);
+        break;
+    case O.RIN_INCREASE_ACCURACY: /* KMH */
+        u.uhitinc += obj.spe;
+        break;
+    case O.RIN_INCREASE_DAMAGE:
+        u.udaminc += obj.spe;
+        break;
+    case O.RIN_PROTECTION_FROM_SHAPE_CHAN:
+        /* rescham() */
+        throw new Error('Ring_on(): rescham() not ported yet');
+    case O.RIN_PROTECTION:
+        /* usually learn enchantment and discover type;
+           won't happen if ring is unseen or if it's +0
+           and the type hasn't been discovered yet */
+        observable = (obj.spe !== 0);
+        learnring(obj, observable);
+        if (obj.spe)
+            find_ac(); /* updates botl */
+        break;
     }
 }
 
@@ -1117,9 +1211,9 @@ export async function set_wear(obj) { /* if Null, do all worn items; otherwise j
     if (!obj ? !!g.ublindf : (obj === g.ublindf))
         await Blindf_on(g.ublindf);
     if (!obj ? !!g.uright : (obj === g.uright))
-        Ring_on(g.uright);
+        await Ring_on(g.uright);
     if (!obj ? !!g.uleft : (obj === g.uleft))
-        Ring_on(g.uleft);
+        await Ring_on(g.uleft);
     if (!obj ? !!g.uamul : (obj === g.uamul))
         await Amulet_on(g.uamul);
 
@@ -1519,7 +1613,7 @@ async function accessory_or_armor_on(obj) {
         if (ring) {
             /* Ring_on() expects ring to already be worn as uleft or uright */
             setworn(obj, mask);
-            Ring_on(obj);
+            await Ring_on(obj);
             /* is_worn(): 'obj' will always be worn here except when putting
                on a ring of levitation while at a sink location */
             if (obj.owornmask & (W_ARMOR | W_ACCESSORY | W_SADDLE | W_WEAPONS))

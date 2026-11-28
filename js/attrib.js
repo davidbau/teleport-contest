@@ -560,6 +560,34 @@ export function acurr(chridx) {
     return result;
 }
 
+// C ref: attrib.c extremeattr()
+export function extremeattr(attrindx) { /* does attrindx's value match its max or min? */
+    const g = game;
+    /* Fixed_abil and racial MINATTR/MAXATTR aren't relevant here */
+    let lolimit = 3, hilimit = 25;
+    const curval = ACURR(attrindx);
+
+    /* upper limit for Str is 25 but its value is encoded differently */
+    if (attrindx === A_STR) {
+        hilimit = STR19(25); /* 125 */
+        /* lower limit for Str can also be 25 */
+        if (g.uarmg && g.uarmg.otyp === GAUNTLETS_OF_POWER)
+            lolimit = hilimit;
+    } else if (attrindx === A_CON) {
+        if (g.uwep && g.uwep.oartifact === ART_OGRESMASHER) /* u_wield_art() */
+            lolimit = hilimit;
+    }
+    /* this exception is hypothetical; the only other worn item affecting
+       Int or Wis is another helmet so can't be in use at the same time */
+    if (attrindx === A_INT || attrindx === A_WIS) {
+        if (g.uarmh && g.uarmh.otyp === DUNCE_CAP)
+            hilimit = lolimit = 6;
+    }
+
+    /* are we currently at either limit? */
+    return (curval === lolimit || curval === hilimit) ? true : false;
+}
+
 // C ref: attrib.h ATTRMAX(), ATTRMIN()
 export function ATTRMAX(x) {
     return ((x === A_STR && game.u.mtimedone && strongmonst(game.youmonst.data))

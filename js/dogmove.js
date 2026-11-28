@@ -58,7 +58,7 @@ import { MMOVE_NOTHING, MMOVE_MOVED, MMOVE_DIED, MMOVE_DONE, MTSZ, M_ATTK_MISS,
          NON_PM, isok, MAGIC_PORTAL, W_ARMG, NEED_WEAPON, NEED_HTH_WEAPON,
          I_SPECIAL, W_ARMS, M_AP_NOTHING } from './const.js';
 import { Hallucination, Conflict } from './youprop.js';
-import { u_at } from './const.js';
+import { u_at, A_NONE, Is_qstart } from './const.js';
 import { undesirable_disp as undesirable_disp_dm } from './monmove.js';
 import { mdisplacem as mdisplacem_dm } from './mhitm.js';
 import { mon_reflects } from './muse.js';
@@ -1035,18 +1035,34 @@ function score_targ(mtmp, mtarg) {
 
     /* Give 1 in 3 chance of safe breathing even if pet is confused or
      * if you're on the quest start level */
-    if (!mtmp.mconf || !rn2(3) || false /* Is_qstart(&u.uz) */) {
+    if (!mtmp.mconf || !rn2(3) || Is_qstart(u.uz)) {
         let mtmp_lev;
         const youmonst = (mtarg === game.youmonst);
+        let align1 = A_NONE, align2 = A_NONE; /* For priests, minions */
+        let faith1 = true, faith2 = true;
 
-        if (mtmp.isminion || mtmp.ispriest || mtarg.isminion || mtarg.ispriest)
-            throw new Error('score_targ(): minion/priest alignment not ported yet');
+        if (mtmp.isminion)
+            align1 = mtmp.emin.min_align; /* EMIN(mtmp) */
+        else if (mtmp.ispriest)
+            align1 = mtmp.epri.shralign; /* EPRI(mtmp) */
+        else
+            faith1 = false;
+        if (mtarg.isminion)
+            align2 = mtarg.emin.min_align; /* MAR */
+        else if (mtarg.ispriest)
+            align2 = mtarg.epri.shralign; /* MAR */
+        else
+            faith2 = false;
 
         /* Never target quest friendlies */
         if (!youmonst && (mtarg.data.msound === M.MS_LEADER
                           || mtarg.data.msound === M.MS_GUARDIAN))
             return -5000;
-        /* D: If friendly, try not to hit it */
+        /* D: Fixed angelic beings using gaze attacks on coaligned priests */
+        if (faith1 && faith2 && align1 === align2 && mtarg.mpeaceful) {
+            score -= 5000;
+            return score;
+        }
         /* Is monster adjacent? */
         if (distmin(mtmp.mx, mtmp.my,
                     youmonst ? u.ux : mtarg.mx, youmonst ? u.uy : mtarg.my) <= 1) {
@@ -1081,8 +1097,16 @@ function score_targ(mtmp, mtarg) {
         /* for strength purposes, a vampshifter in weak form (vampire bat,
            fog cloud, maybe wolf) will attack as if in vampire form */
         mtmp_lev = mtmp.m_lev;
-        if (is_vampshifter(mtmp) && mtmp.data.mlet !== M.S_VAMPIRE)
-            throw new Error('score_targ(): vampshifter pets not ported yet');
+        if (is_vampshifter(mtmp) && mtmp.data.mlet !== M.S_VAMPIRE) {
+            /* is_vampshifter() implies (mtmp->cham >= LOW_PM) */
+            mtmp_lev = mons[mtmp.cham].mlevel;
+            /* actual vampire level would range from 1.0*mlvl to 1.5*mlvl */
+            mtmp_lev += rn2(Math.trunc(mtmp_lev / 2) + 1);
+            /* we don't expect actual level in weak form to exceed
+               base level of strong form, but handle that if it happens */
+            if (mtmp.m_lev > mtmp_lev)
+                mtmp_lev = mtmp.m_lev;
+        }
         /* And pets will hesitate to attack vastly stronger foes.
            This penalty will be discarded if master's in trouble. */
         if (mtarg.m_lev > mtmp_lev + 4)

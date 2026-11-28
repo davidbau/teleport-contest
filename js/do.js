@@ -8,6 +8,10 @@
 // ported yet.
 
 import { sellobj_state } from './pickup.js';
+import { u_safe_from_fatal_corpse, st_all } from './pickup.js';
+import { paranoid_ynq } from './cmd.js';
+import { BUFSZ } from './const.js';
+import { obj_pmname } from './objnam.js';
 import { SELL_NORMAL, SELL_DELIBERATE, is_hole, is_pit } from './const.js';
 import { game } from './gstate.js';
 import { fix_shop_damage } from './shk.js';
@@ -1514,6 +1518,19 @@ export async function doddrop() {
     return result;
 }
 
+// C ref: do.c better_not_try_to_drop_that()
+async function better_not_try_to_drop_that(otmp) {
+    /* u_safe_from_fatal_corpse() with st_all checks for gloves and stoning
+     *  resistance before bothering to prompt you.
+     */
+    if (otmp.otyp === O.CORPSE && !u_safe_from_fatal_corpse(otmp, st_all)) {
+        const buf = `Drop the ${obj_pmname(otmp)} corpse without ${body_part(HAND)} protection on?`
+            .slice(0, BUFSZ - 1);
+        return ((await paranoid_ynq(true, buf, false)) !== 'y');
+    }
+    return false;
+}
+
 // C ref: do.c menudrop_split()
 async function menudrop_split(otmp, cnt) {
     if (cnt && cnt < otmp.quan) {
@@ -1682,8 +1699,8 @@ async function drop(obj) {
         return ECMD_FAIL;
     if (!(await canletgo(obj, "drop")))
         return ECMD_FAIL;
-    if (obj.otyp === O.CORPSE)
-        throw new Error('drop(): better_not_try_to_drop_that() not ported yet');
+    if (obj.otyp === O.CORPSE && (await better_not_try_to_drop_that(obj)))
+        return ECMD_FAIL;
     if (obj === game.uwep) {
         if (welded(game.uwep)) {
             await weldmsg(obj);

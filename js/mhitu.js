@@ -195,6 +195,7 @@ import { M_ATTK_DEF_DIED as M_ATTK_DEF_DIED_MU,
 import { mon_to_stone as mon_to_stone_pu } from './mon.js';
 import { drain_item as drain_item_pu } from './zap.js';
 import { W_ARMG as W_ARMG_PU, ERODE_CORRODE as ERODE_CORRODE_PU } from './const.js';
+import { killer } from './topten.js';
 
 /* C ref: global.h LARGEST_INT */
 const LARGEST_INT = 32767;
@@ -1381,8 +1382,8 @@ export async function gazemu(mtmp, mattk) {
                 && (await polymon(M.PM_STONE_GOLEM)))
                 break;
             await urgent_pline("You turn to stone...");
-            game.killer.format = KILLED_BY;
-            game.killer.name = pmname_mu(mtmp.data, Mgender(mtmp));
+            killer().format = KILLED_BY;
+            killer().name = pmname_mu(mtmp.data, Mgender(mtmp));
             await done(STONING);
         }
         break;

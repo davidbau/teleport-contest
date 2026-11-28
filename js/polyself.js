@@ -414,11 +414,11 @@ async function polyman(fmt, arg) {
         const kptr = find_delayed_killer(POLYMORPH);
 
         if (kptr != null && kptr.name) {
-            game.killer.format = kptr.format;
-            game.killer.name = kptr.name;
+            killer_ps().format = kptr.format;
+            killer_ps().name = kptr.name;
         } else {
-            game.killer.format = KILLED_BY_PS;
-            game.killer.name = "self-genocide";
+            killer_ps().format = KILLED_BY_PS;
+            killer_ps().name = "self-genocide";
         }
         dealloc_killer(kptr);
         await done_ps(GENOCIDED);

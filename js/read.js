@@ -165,6 +165,7 @@ import { def_monsyms } from './drawing.js';
 import { QBUFSZ as QBUFSZ_RD, G_EXTINCT as G_EXTINCT_RD, G_GENOD as G_GENOD_RD, GENOCIDED as GENOCIDED_RD, KILLED_BY as KILLED_BY_RD, POLYMORPH as POLYMORPH_RD, Upolyd as Upolyd_rd } from './const.js';
 import { G_GENO as G_GENO_RD, G_NOCORPSE as G_NOCORPSE_RD } from './monsters.js';
 import { is_demon as is_demon_rd, is_human as is_human_rd, monsndx as monsndx_rd } from './mondata.js';
+import { killer } from './topten.js';
 
 /* C ref: color.h NH_* color names */
 const NH_BLACK = "black", NH_AMBER = "amber", NH_GOLDEN = "golden",
@@ -1659,8 +1660,8 @@ async function do_class_genocide() {
             }
         }
         if (gameover || u.uhp === -1) {
-            g.killer.format = KILLED_BY_AN;
-            g.killer.name = "scroll of genocide";
+            killer().format = KILLED_BY_AN;
+            killer().name = "scroll of genocide";
             if (gameover)
                 await done(GENOCIDED);
         }
@@ -1815,21 +1816,21 @@ export async function do_genocide(
         if (killplayer) {
             u.uhp = -1;
             if (how & PLAYER) {
-                g.killer.format = KILLED_BY_RD;
-                g.killer.name = "genocidal confusion";
+                killer().format = KILLED_BY_RD;
+                killer().name = "genocidal confusion";
             } else if (how & ONTHRONE) {
                 /* player selected while on a throne */
-                g.killer.format = KILLED_BY_AN;
-                g.killer.name = "imperious order";
+                killer().format = KILLED_BY_AN;
+                killer().name = "imperious order";
             } else { /* selected player deliberately, not confused */
-                g.killer.format = KILLED_BY_AN;
-                g.killer.name = "scroll of genocide";
+                killer().format = KILLED_BY_AN;
+                killer().name = "scroll of genocide";
             }
 
             /* Polymorphed characters will die as soon as they're rehumanized.
                KMH -- Unchanging prevents rehumanization. */
             if (Upolyd_rd() && ptr !== g.youmonst.data) {
-                delayed_killer(POLYMORPH_RD, g.killer.format, g.killer.name);
+                delayed_killer(POLYMORPH_RD, killer().format, killer().name);
                 await You_feel(`${udeadinside()} inside.`);
             } else {
                 await done(GENOCIDED_RD);

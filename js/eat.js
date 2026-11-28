@@ -2329,8 +2329,8 @@ async function fpostfx(otmp) {
                     setuhpmax(u.uhpmax + 1, false);
                 u.uhp = u.uhpmax;
             } else if (u.uhp <= 0) {
-                game.killer.format = KILLED_BY_AN;
-                game.killer.name = "rotten lump of royal jelly";
+                killer().format = KILLED_BY_AN;
+                killer().name = "rotten lump of royal jelly";
                 await done(POISONING);
             }
         }
@@ -2346,8 +2346,8 @@ async function fpostfx(otmp) {
                 if (!Stoned()) {
                     if (!game.killer)
                         game.killer = { format: 0, name: '', next: null };
-                    game.killer.name = `${mons[otmp.corpsenm].pmnames[NEUTRAL]} egg`;
-                    await make_stoned(5, null, KILLED_BY_AN, game.killer.name);
+                    killer().name = `${mons[otmp.corpsenm].pmnames[NEUTRAL]} egg`;
+                    await make_stoned(5, null, KILLED_BY_AN, killer().name);
                 }
             }
             /* note: no "tastes like chicken" message for eggs */

@@ -61,7 +61,8 @@ import { set_itimeout, make_confused, make_stunned, make_blinded, make_deaf,
          make_hallucinated, make_glib, set_mimic_blocking } from './potion.js';
 import {
     Fire_resistance, Stunned, Confusion, Blind, Halluc_resistance, Hallucination, Deaf,
-    See_invisible, Invis, HWwalking, EWwalking, Breathless, Protection_from_shape_changers
+    See_invisible, Invis, HWwalking, EWwalking, Breathless, Protection_from_shape_changers,
+    Acid_resistance, Stone_resistance, Unaware
 } from './youprop.js';
 import { Role_if } from './const.js';
 
@@ -73,7 +74,8 @@ import { carrying } from './invent.js';
 import { heal_legs, unconscious } from './trap.js';
 import { stop_occupation } from './allmain.js';
 import { nomul } from './hack.js';
-import { Popeye, morehungry, vomit } from './eat.js';
+import { Popeye, morehungry, vomit, eating_dangerous_corpse } from './eat.js';
+import { wielding_corpse } from './do_wear.js';
 import { make_vomiting, make_slimed, make_stoned, incr_itimeout } from './potion.js';
 import { exercise } from './attrib.js';
 import { A_DEX, A_CON, A_STR, NECK, FAINTING, SICK_NONVOMITABLE, M_AP_MONSTER,
@@ -841,11 +843,40 @@ export async function nh_timeout() {
                     await pline("Your temporary ability to walk on liquid has ended.");
                 break;
             case ACID_RES:
+                if (!Acid_resistance()) {
+                    if (eating_dangerous_corpse(ACID_RES)) {
+                        /* extend temporary acid resistance if in midst
+                           of eating an acidic corpse; this will repeat
+                           until eating is finished or interrupted */
+                        set_itimeout(ACID_RES, 1);
+                        break;
+                    }
+                    if (!Unaware())
+                        await You("no longer feel safe from acid.");
+                }
+                break;
             case STONE_RES:
+                if (!Stone_resistance()) {
+                    if (eating_dangerous_corpse(STONE_RES)) {
+                        /* extend temporary stoning resistance if in midst
+                           of eating a stoning corpse; this will repeat
+                           until eating is finished or interrupted */
+                        set_itimeout(STONE_RES, 1);
+                        break;
+                    }
+                    if (!Unaware())
+                        await You("no longer feel secure from petrification.");
+                    /* no-op if not wielding a cockatrice corpse;
+                       uswapwep case is always a no-op because two-weapon
+                       combat is only possible with two one-handed weapons
+                       or weapon tools, not corpses */
+                    wielding_corpse(game.uwep, null, false);
+                    wielding_corpse(game.uswapwep, null, false);
+                }
+                break;
             case DISPLACED:
             case WARN_OF_MON:
-                /* eating_dangerous_corpse(), wielding_corpse(),
-                   toggle_displacement() */
+                /* toggle_displacement(), WARN_OF_MON's svc.context.warntype */
                 throw new Error(`nh_timeout(): timeout of property ${idx} not ported yet`);
             case DETECT_MONSTERS:
                 see_monsters();

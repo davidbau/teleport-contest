@@ -65,7 +65,7 @@ import { STEALTH, DISPLACED, INVIS, SEE_INVIS, DETECT_MONSTERS, FLYING,
          P_SHORT_SWORD, P_SABER } from './const.js';
 import { objects, ARM_SUIT, ARM_SHIELD, ARM_HELM, ARM_GLOVES, ARM_BOOTS,
          ARM_CLOAK, ARM_SHIRT } from './objects.js';
-import { PM_ARCHEOLOGIST, PM_COCKATRICE, PM_CHICKATRICE, PM_CLERIC } from './monsters.js';
+import { PM_ARCHEOLOGIST, PM_COCKATRICE, PM_CHICKATRICE, PM_CLERIC, mons } from './monsters.js';
 import { WARN_OF_MON } from './const.js';
 import { addinv_core2 } from './invent.js';
 import { You_cant } from './display.js';
@@ -83,12 +83,12 @@ import { find_ac } from './u_init.js';
 import { remove_worn_item } from './steal.js';
 import { float_vs_flight } from './polyself.js';
 import { unmul } from './allmain.js';
-import { monsndx } from './mondata.js';
+import { monsndx, touch_petrifies } from './mondata.js';
 import { rnd } from './rng.js';
 import { region_danger } from './region.js';
 import { Blind, Glib, Invisible, Levitation, Flying } from './youprop.js';
 import { Upolyd, Role_if, ParanoidRemove } from './const.js';
-import { uprop } from './youprop.js';
+import { uprop, Stone_resistance } from './youprop.js';
 import { Invis as Invis_rg, HSee_invisible as HSee_invisible_rg, HInvis as HInvis_rg,
          BInvis as BInvis_rg, HLevitation as HLevitation_rg,
          BLevitation as BLevitation_rg, See_invisible as See_invisible_rg,
@@ -1238,6 +1238,26 @@ async function Ring_off_or_gone(obj, gone) {
             restartcham();
         break;
     }
+}
+
+// C ref: do_wear.c wielding_corpse()
+/* check for wielding cockatrice corpse after taking off gloves or yellow
+   dragon scales/mail or having temporary stoning resistance time out */
+export function wielding_corpse(obj,       /* uwep, potentially a wielded cockatrice corpse */
+                                how,       /* gloves or dragon armor or Null (resist timeout) */
+                                voluntary) /* True: taking protective armor off on purpose */
+{
+    const g = game;
+
+    if (!obj || obj.otyp !== O.CORPSE || g.uarmg)
+        return;
+    /* note: can't dual-wield with non-weapons/weapon-tools so u.twoweap
+       will always be false if uswapwep happens to be a corpse */
+    if (obj !== g.uwep && (obj !== g.uswapwep || !g.u.twoweap))
+        return;
+
+    if (touch_petrifies(mons[obj.corpsenm]) && !Stone_resistance())
+        throw new Error('wielding_corpse(): petrification (instapetrify()) not ported yet');
 }
 
 // C ref: do_wear.c Ring_off()

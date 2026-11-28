@@ -655,6 +655,29 @@ function obj_here(obj, x, y) {
             return otmp.where === 'OBJ_FLOOR' && otmp.ox === x && otmp.oy === y;
     return false;
 }
+// C ref: eat.c eating_dangerous_corpse()
+/* called when a temporary resistance is about to time out; if hero is
+   eating something which that resistance is protecting against, caller will
+   extend resistance's duration so that it times out after meal finishes */
+export function eating_dangerous_corpse(res) {
+    let food;
+    let mnum;
+
+    if (game.occupation === eatfood
+        && (food = victual().piece) != null
+        && food.otyp === CORPSE
+        && (mnum = food.corpsenm) >= M.LOW_PM
+        && (carried(food) || obj_here(food, game.u.ux, game.u.uy))) {
+
+        if (res === ACID_RES && acidic(mons[mnum]))
+            return true;
+        /* flesh_petrifies() includes Medusa as well as touch_petrifies() */
+        if (res === STONE_RES && flesh_petrifies(mons[mnum]))
+            return true;
+    }
+    return false;
+}
+
 /* C ref: mondata.h */
 export function poisonous(ptr) { return (ptr.mflags1 & M.M1_POIS) !== 0; }
 /* C ref: obj.h stale_egg() */

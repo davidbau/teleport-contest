@@ -107,6 +107,21 @@ import { SICK_VOMITABLE, SICK_ALL } from './const.js';
 import { paranoid_query, donull } from './cmd.js';
 import { tty_yn_function } from './wintty.js';
 import { safe_qbuf, encumber_msg, sellobj_state } from './pickup.js';
+import { t_at, deltrap, reset_utrap } from './trap.js';
+import { mksobj, obj_extract_self } from './mkobj.js';
+import { BEARTRAP } from './objects.js';
+import { BEAR_TRAP, TT_BEARTRAP, IRONBARS, W_NONDIGGABLE, u_at } from './const.js';
+import { digging_ctx } from './dig.js';
+import { on_level } from './dungeon.js';
+import { g_at } from './vault.js';
+import { Wwalking, Flying } from './youprop.js';
+import { is_clinger } from './mondata.js';
+import { still_chewing } from './hack.js';
+import { HStun } from './youprop.js';
+import { welded } from './wield.js';
+import { W_RING } from './const.js';
+import { remove_worn_item } from './steal.js';
+import { stackobj } from './invent.js';
 import { SELL_NORMAL, SELL_DONTSELL } from './const.js';
 import { touch_artifact, retouch_equipment,
          retouch_object } from './artifact.js';
@@ -2525,8 +2540,7 @@ function eat_ok(obj) {
 }
 
 // C ref: eat.c floorfood() -- returns an object to eat; for #eat only so
-// far (sacrifice and tinning aren't ported), and metallivore floor food
-// (bear traps, iron bars, gold) is not ported yet
+// far (sacrifice and tinning aren't ported)
 async function floorfood(verb, corpsecheck) {
     const uptr = game.youmonst.data;
     const feeding = (verb === "eat");
@@ -2538,12 +2552,82 @@ async function floorfood(verb, corpsecheck) {
        same when 'm' prefix is used--for #eat, it means "skip floor food" */
     const ux = game.u.ux, uy = game.u.uy;
     let skipfloor = !!(game.iflags?.menu_requested
-                       || !can_reach_floor(true) || (feeding && game.u.usteed));
-    if (!skipfloor && (is_pool(ux, uy) || is_lava(ux, uy)))
-        throw new Error('floorfood(): eating over water/lava not ported yet');
+                       || !can_reach_floor(true) || (feeding && game.u.usteed)
+                       || ((is_pool(ux, uy) || is_lava(ux, uy)) /* is_pool_or_lava() */
+                           && (Wwalking() || is_clinger(uptr)
+                               || (Flying() && !Breathless()))));
     if (!skipfloor) {
-        if (feeding && metallivorous(uptr))
-            throw new Error('floorfood(): metallivore floor food not ported yet');
+        if (feeding && metallivorous(uptr)) {
+            let gold;
+            const ttmp = t_at(ux, uy);
+
+            if (ttmp && ttmp.tseen && ttmp.ttyp === BEAR_TRAP) {
+                const u_in_beartrap = !!(game.u.utrap
+                                         && game.u.utraptype === TT_BEARTRAP);
+
+                /* If not already stuck in the trap, perhaps there should
+                   be a chance to becoming trapped?  Probably not, because
+                   then the trap would just get eaten on the _next_ turn... */
+                let qbuf = `There is a bear trap here (${
+                    u_in_beartrap ? "holding you" : "armed"}); eat it?`;
+                if ((c = await tty_yn_function(qbuf, "ynq", 'n')) === 'y') {
+                    deltrap(ttmp);
+                    if (u_in_beartrap)
+                        await reset_utrap(true);
+                    const beartrap = mksobj(BEARTRAP, true, false);
+                    qbuf = `You only manage to ${
+                        u_in_beartrap ? "free yourself from" : "disarm"} the bear trap.`;
+                    if (await check_capacity(qbuf) && beartrap) {
+                        obj_extract_self(beartrap);
+                        await dropy(beartrap); /* put it on the floor */
+                        return null;
+                    }
+                    return beartrap;
+                } else if (c === 'q') {
+                    return null;
+                }
+                ++getobj_else;
+            }
+            const lev = game.level.at(ux, uy);
+            if (lev.typ === IRONBARS) {
+                /* already verified that hero is metallivorous above */
+                const nodig = ((lev.wall_info ?? 0) & W_NONDIGGABLE) !== 0;
+
+                c = 'n';
+                let qbuf = "There are iron bars here";
+                if (nodig || game.u.uhunger > 1500) {
+                    await pline(`${qbuf} but you ${
+                        nodig ? "cannot" : "are too full to"} eat them.`);
+                } else {
+                    const digging = digging_ctx();
+                    qbuf += (!digging.chew
+                             || !u_at(digging.pos.x, digging.pos.y)
+                             || !on_level(digging.level, game.u.uz))
+                            ? "; eat them?"
+                            : "; resume eating them?";
+                    c = await tty_yn_function(qbuf, "ynq", 'n');
+                }
+                if (c === 'y')
+                    return hands_obj;
+                else if (c === 'q')
+                    return null;
+                ++getobj_else;
+            }
+            if (uptr !== mons[M.PM_RUST_MONSTER]
+                && (gold = g_at(ux, uy)) != null) {
+                let qbuf;
+                if (gold.quan === 1)
+                    qbuf = "There is 1 gold piece here; eat it?";
+                else
+                    qbuf = `There are ${gold.quan} gold pieces here; eat them?`;
+                if ((c = await tty_yn_function(qbuf, "ynq", 'n')) === 'y') {
+                    return gold;
+                } else if (c === 'q') {
+                    return null;
+                }
+                ++getobj_else;
+            }
+        }
 
         /* Is there some food (probably a heavy corpse) here on the ground? */
         for (const o of (game.level.objects || []).slice()) {
@@ -2615,8 +2699,18 @@ export async function doeat() {
         throw new Error('doeat(): edibility_prompts() not ported yet');
 
     /* from floorfood(), &hands_obj means iron bars at current spot */
-    if (otmp === hands_obj)
-        throw new Error('doeat(): eating iron bars not ported yet');
+    if (otmp === hands_obj) {
+        /* hero in metallivore form is eating [diggable] iron bars
+           at current location so skip the other assorted checks;
+           operates as if digging rather than via the eat occupation */
+        if (await still_chewing(u.ux, u.uy)
+            && game.level.at(u.ux, u.uy).typ === IRONBARS) {
+            /* this is verbose, but player will see the hero rather than the
+               bars so wouldn't know that more turns of eating are required */
+            await You("pause to swallow.");
+        }
+        return ECMD_TIME;
+    }
     /* We have to make non-foods take 1 move to eat, unless we want to
      * do ridiculous amounts of coding to deal with partly eaten plate
      * mails, players who polymorph back to human in the middle of their
@@ -2635,8 +2729,39 @@ export async function doeat() {
     }
     if (objects[otmp.otyp].oc_material >= IRON
         && objects[otmp.otyp].oc_material <= MITHRIL /* is_metallic() */
-        && u.umonnum === M.PM_RUST_MONSTER && otmp.oerodeproof)
-        throw new Error('doeat(): rust monster eating rustproofed metal not ported yet');
+        && u.umonnum === M.PM_RUST_MONSTER && otmp.oerodeproof) {
+        otmp.rknown = 1;
+        if (otmp.quan > 1) {
+            if (!carried(otmp))
+                /* (void) */ splitobj(otmp, otmp.quan - 1);
+            else
+                otmp = splitobj(otmp, 1);
+        }
+        await pline(`Ulch - that ${xname(otmp)} was rustproofed!`);
+        /* The regurgitated object's rustproofing is gone now */
+        otmp.oerodeproof = 0;
+        await make_stunned((HStun() & TIMEOUT) + rn2(10), true);
+        /*
+         * We don't expect rust monsters to be wielding welded weapons
+         * or wearing cursed rings which were rustproofed, but guard
+         * against the possibility just in case.
+         */
+        if (welded(otmp) || (otmp.cursed && (otmp.owornmask & W_RING))) {
+            otmp.bknown = 1; /* set_bknown(otmp, 1): for ring; welded() does this for weapon */
+            await You(`spit out ${the(xname(otmp))}.`);
+        } else {
+            await You(`spit ${the(xname(otmp))} out onto the ${surface(u.ux, u.uy)}.`);
+            if (carried(otmp)) {
+                /* no need to check for leash in use; it's not metallic */
+                if (otmp.owornmask)
+                    await remove_worn_item(otmp, false);
+                freeinv(otmp);
+                await dropy(otmp);
+            }
+            stackobj(otmp);
+        }
+        return ECMD_TIME;
+    }
     /* KMH -- Slow digestion is... indigestible */
     if (otmp.otyp === RIN_SLOW_DIGESTION)
         throw new Error('doeat(): eating a ring of slow digestion not ported yet');

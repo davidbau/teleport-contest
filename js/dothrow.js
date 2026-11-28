@@ -215,6 +215,31 @@ import { Norep as Norep_ht } from './display.js';
 import { is_moat as is_moat_ht } from './makemon.js';
 import { minstapetrify, instapetrify } from './trap.js';
 import { killer } from './topten.js';
+import { ceiling } from './dungeon.js';
+import { has_ceiling } from './insight.js';
+import { ismnum, HEAD, FACE, KILLED_BY_AN, STONING } from './const.js';
+import { can_blnd, poly_when_stoned, mon_hates_blessings } from './mondata.js';
+import { AT_WEAP, PM_STONE_GOLEM } from './monsters.js';
+import { polymon } from './polyself.js';
+import { Your } from './display.js';
+import { helm_simple_name } from './objnam.js';
+import { make_blinded } from './potion.js';
+import { BlindedTimeout, Hate_silver } from './youprop.js';
+import { harmless_missile } from './mthrowu.js';
+import { SILVER, stone_missile } from './objects.js';
+import { hard_helmet } from './do_wear.js';
+import { passes_rocks } from './trap.js';
+import { dmgval } from './weapon.js';
+import { rn1 } from './rng.js';
+import { WT_TO_DMG } from './const.js';
+import { hit } from './zap.js';
+import { thesimpleoname } from './iactions.js';
+import { done } from './end.js';
+import { makemon, set_malign } from './makemon.js';
+import { PM_HOMUNCULUS, PM_IMP } from './monsters.js';
+import { MM_NOMSG } from './const.js';
+import { An } from './objnam.js';
+import { rndmonnam } from './do_name.js';
 import { corpse_xname } from './objnam.js';
 import { pmname, ARTICLE_YOUR, EXACT_NAME, SUPPRESS_NAME } from './do_name.js';
 import { CXN_PFX_THE, NEUTRAL } from './const.js';
@@ -536,8 +561,14 @@ async function throw_gold(obj) {
 
     if (u.dz) {
         if (u.dz < 0 && !Is_airlevel(u.uz) && !Underwater()
-            && !Is_waterlevel_tg(u.uz))
-            throw new Error('throw_gold(): gold thrown at the ceiling not ported yet');
+            && !Is_waterlevel_tg(u.uz)) {
+            await pline_The(`gold hits the ${ceiling(u.ux, u.uy)}, then falls back on top of your ${
+                body_part(HEAD)}.`);
+            /* some self damage? */
+            if (g.uarmh)
+                await pline(`Fortunately, you are wearing ${
+                    an(helm_simple_name(g.uarmh))}!`);
+        }
         g.bhitpos = { x: u.ux, y: u.uy };
     } else {
         /* consistent with range for normal objects */
@@ -1018,8 +1049,27 @@ export async function throwit(obj,
         if (tethered_weapon)
             await tmp_at(DISP_TETHER, obj_to_glyph(obj, rn2_on_display_rng));
     } else if (u.dz) {
-        /* toss_up(), hitfloor(), potionhit() on the steed */
-        throw new Error('throwit(): throwing up or down not ported yet');
+        if (u.dz < 0
+            /* Mjollnir must we wielded to be thrown--caller verifies this;
+               aklys must we wielded as primary to return when thrown */
+            && g.iflags.returning_missile
+            && !impaired) {
+            await pline(`${Tobjnam(obj, "hit")} the ${
+                ceiling(u.ux, u.uy)} and returns to your hand!`);
+            obj = await return_throw_to_inv(obj, wep_mask, twoweap, oldslot);
+        } else if (u.dz < 0) {
+            await toss_up(obj, rn2(5) && !Underwater());
+        } else if (u.dz > 0 && u.usteed && obj.oclass === POTION_CLASS
+                   && rn2(6)) {
+            /* alternative to prayer or wand of opening/spell of knock
+               for dealing with cursed saddle:  throw holy water > */
+            await potionhit_dt(u.usteed, obj, POTHIT_HERO_THROW_DT);
+        } else {
+            await hitfloor(obj, true);
+        }
+        throwit_return(true);
+        return;
+
     } else if (obj.otyp === BOOMERANG && !Underwater()) {
         if (Is_airlevel(u.uz) || Levitation())
             await hurtle(-u.dx, -u.dy, 1, true);
@@ -1396,6 +1446,202 @@ export function omon_adj(mon, obj, mon_notices) {
     return tmp;
 }
 
+// C ref: dothrow.c toss_up()
+/*
+ * Hero tosses an object upwards with appropriate consequences.
+ *
+ * Returns FALSE if the object is gone.
+ */
+async function toss_up(obj, hitsroof) {
+    const g = game;
+    const u = g.u;
+    let action;
+    const otyp = obj.otyp;
+    const petrifier = ((otyp === EGG || otyp === CORPSE)
+                       && ismnum(obj.corpsenm)
+                       && touch_petrifies(mons[obj.corpsenm]));
+    /* note: obj->quan == 1 */
+    const Doname2 = (o) => { const dn = doname(o);
+                             return dn.charAt(0).toUpperCase() + dn.slice(1); };
+
+    if (!has_ceiling(u.uz)) {
+        action = "flies up into"; /* into "the sky" or "the water above" */
+    } else if (hitsroof) {
+        if (breaktest(obj)) {
+            await pline(`${Doname2(obj)} hits the ${ceiling(u.ux, u.uy)}.`);
+            await breakmsg(obj, !Blind());
+            /* crackable armor will return True for breaktest() but will
+               usually return False for breakobj() */
+            if (!await breakobj(obj, u.ux, u.uy, true, true)) {
+                await hitfloor(obj, false);
+                g.thrownobj = null;
+                return true;
+            }
+            return false;
+        }
+        action = "hits";
+    } else {
+        action = "almost hits";
+    }
+    await pline(`${Doname2(obj)} ${action} the ${
+        ceiling(u.ux, u.uy)}, then falls back on top of your ${body_part(HEAD)}.`);
+
+    /* object now hits you */
+
+    let petrify = false;
+    if (obj.oclass === POTION_CLASS) {
+        await potionhit_dt(g.youmonst, obj, POTHIT_HERO_THROW_DT);
+    } else if (breaktest(obj)) {
+        /* need to check for blindness result prior to destroying obj */
+        const blindinc = ((otyp === CREAM_PIE || otyp === BLINDING_VENOM)
+                          /* AT_WEAP is ok here even if attack type was AT_SPIT */
+                          && can_blnd(g.youmonst, g.youmonst, AT_WEAP, obj))
+                             ? rnd(25)
+                             : 0;
+        await breakmsg(obj, !Blind());
+        if (await breakobj(obj, u.ux, u.uy, true, true))
+            obj = null; /* it's now gone */
+
+        let fallthru = false;
+        switch (otyp) {
+        case EGG:
+            if (petrifier && !Stone_resistance()
+                && !(poly_when_stoned(g.youmonst.data)
+                     && await polymon(PM_STONE_GOLEM))) {
+                /* egg ends up "all over your face"; perhaps
+                   visored helmet should still save you here */
+                if (g.uarmh)
+                    await Your(`${helm_simple_name(g.uarmh)} fails to protect you.`);
+                petrify = true; /* goto petrify */
+                break;
+            }
+            fallthru = true;
+            /*FALLTHRU*/
+            break;
+        case CREAM_PIE:
+        case BLINDING_VENOM:
+            fallthru = true;
+            break;
+        default:
+            break;
+        }
+        if (fallthru) {
+            await pline(`You've got it all over your ${body_part(FACE)}!`);
+            if (blindinc) {
+                if (otyp === BLINDING_VENOM && !Blind())
+                    await pline("It blinds you!");
+                u.ucreamed += blindinc;
+                await make_blinded(BlindedTimeout() + blindinc, false);
+                if (!Blind())
+                    await Your("vision quickly clears."); /* Your1(vision_clears) */
+            }
+        }
+        if (!petrify) {
+            if (!obj)
+                return false;
+            /* 'obj' still exists, so drop it and return True */
+            await hitfloor(obj, false);
+            g.thrownobj = null;
+        }
+    } else if (harmless_missile(obj)) {
+        await pline("It doesn't hurt.");
+        await hitfloor(obj, false);
+        g.thrownobj = null;
+    } else { /* neither potion nor other breaking object */
+        const material = objects[otyp].oc_material;
+        const is_silver = (material === SILVER),
+              less_damage = (hard_helmet(g.uarmh)
+                             && (!is_silver || !Hate_silver()));
+        let harmless = (stone_missile(obj)
+                        && passes_rocks(g.youmonst.data)),
+            artimsg = false;
+        let dmg = dmgval(obj, g.youmonst);
+
+        if (obj.oartifact && !harmless) {
+            /* need a fake die roll here; rn1(18,2) avoids 1 and 20 */
+            const dmgp = { val: dmg };
+            artimsg = await artifact_hit(null, g.youmonst, obj,
+                                         dmgp, rn1(18, 2));
+            dmg = dmgp.val;
+        }
+
+        if (!dmg) { /* probably wasn't a weapon; base damage on weight */
+            dmg = Math.trunc((obj.owt + (WT_TO_DMG - 1)) / WT_TO_DMG);
+            dmg = (dmg <= 1) ? 1 : rnd(dmg);
+            if (dmg > 6)
+                dmg = 6;
+            /* since obj is a non-weapon, bonuses for silver and blessed
+               haven't been applied (otherwise '!dmg' test will fail when
+               they're applicable here); we don't have to worry about
+               dmgval()'s artifact light against gremlin or axe against
+               woody creature since both involve weapons; hero-as-shade is
+               hypothetical because hero can't polymorph into that form */
+            if (g.youmonst.data === mons[PM_SHADE] && !is_silver)
+                dmg = 0;
+            if (obj.blessed && mon_hates_blessings(g.youmonst))
+                dmg += rnd(4);
+            if (is_silver && Hate_silver())
+                dmg += rnd(20);
+        }
+        if (dmg > 1 && less_damage)
+            dmg = 1;
+        if (dmg > 0)
+            dmg += u.udaminc;
+        if (dmg < 0)
+            dmg = 0; /* beware negative rings of increase damage */
+        dmg = Maybe_Half_Phys(dmg);
+
+        if (g.uarmh) {
+            /* note: 'harmless' and 'petrifier' are mutually exclusive */
+            if ((less_damage && dmg < (Upolyd() ? u.mh : u.uhp)) || harmless) {
+                if (!artimsg) {
+                    if (!harmless) /* !harmless => less_damage here */
+                        await pline("Fortunately, you are wearing a hard helmet.");
+                    else
+                        await pline(`Unfortunately, you are wearing ${
+                            an(helm_simple_name(g.uarmh))}.`); /* helm or hat */
+                }
+
+            /* helmet definitely protects you when it blocks petrification */
+            } else if (!petrifier) {
+                if (g.flags.verbose)
+                    await Your(`${helm_simple_name(g.uarmh)} does not protect you.`);
+            }
+            /* stone missile against hero in xorn form would have been
+               harmless, but hitting a worn helmet negates that */
+            harmless = false;
+        } else if (petrifier && !Stone_resistance()
+                   && !(poly_when_stoned(g.youmonst.data)
+                        && await polymon(PM_STONE_GOLEM))) {
+            petrify = true; /* petrify: */
+        }
+        if (!petrify) {
+            if (is_silver && Hate_silver())
+                await pline_The("silver sears you!");
+            if (harmless)
+                await hit(thesimpleoname(obj), g.youmonst, " but doesn't hurt.");
+
+            await hitfloor(obj, true);
+            g.thrownobj = null;
+            if (!harmless)
+                await losehp(dmg, "falling object", KILLED_BY_AN);
+        }
+    }
+    if (petrify) {
+        /* petrify: */
+        killer().format = KILLED_BY;
+        /* what goes up... */
+        killer().name = "elementary physics";
+        await You("turn to stone.");
+        if (obj)
+            await dropy(obj); /* bypass most of hitfloor() */
+        g.thrownobj = null; /* now either gone or on floor */
+        await done(STONING);
+        return obj ? true : false;
+    }
+    return true;
+}
+
 // C ref: dothrow.c hitfloor()
 /* Object hits floor at hero's feet.
    Called from drop(), throwit(), hold_another_object(), litter(). */
@@ -1485,6 +1731,21 @@ export async function breaks(obj,
     return await breakobj(obj, x, y, false, false);
 }
 
+// C ref: dothrow.c release_camera_demon()
+export async function release_camera_demon(obj, x, y) {
+    let mtmp;
+    if (!rn2(3)
+        && (mtmp = makemon(mons[rn2(3) ? PM_HOMUNCULUS : PM_IMP], x, y,
+                           MM_NOMSG)) != null) {
+        if (canspotmon(mtmp))
+            await pline(`${Hallucination()
+                            ? An(rndmonnam(null))
+                            : "The picture-painting demon"} is released!`);
+        mtmp.mpeaceful = !obj.cursed;
+        set_malign(mtmp);
+    }
+}
+
 // C ref: dothrow.c breakobj()
 /*
  * Unconditionally break an object. Assumes all resistance checks
@@ -1538,7 +1799,8 @@ export async function breakobj(
         /* monster breathing isn't handled... [yet?] */
         break;
     case EXPENSIVE_CAMERA:
-        throw new Error('breakobj(): release_camera_demon() not ported yet');
+        await release_camera_demon(obj, x, y);
+        break;
     case EGG:
         /* breaking your own eggs is bad luck */
         if (hero_caused && obj.spe && obj.corpsenm >= LOW_PM) /* ismnum() */

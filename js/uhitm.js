@@ -168,7 +168,7 @@ import { freeinv, useup, useupall, obfree } from './invent.js';
 import { potionhit } from './potion.js';
 import { POTHIT_HERO_BASH, POTHIT_HERO_THROW, CXN_PFX_THE, CXN_ARTICLE,
          NEUTRAL, FACE, EXPL_FIERY, ismnum } from './const.js';
-import { breaktest } from './dothrow.js';
+import { breaktest, release_camera_demon } from './dothrow.js';
 import { ysimple_name } from './iactions.js';
 import { change_luck } from './attrib.js';
 import { EXPENSIVE_CAMERA, EGG, CREAM_PIE, BLINDING_VENOM, ACID_VENOM, ROCK,
@@ -301,6 +301,7 @@ import { u_teleport_mon } from './teleport.js';
 import { pline_mon } from './display.js';
 import { shieldeff } from './display.js';
 import { ghod_hitsu } from './priest.js';
+import { cloneu } from './mhitu.js';
 
 const invlet_basic = 52; /* C ref: invent.c */
 
@@ -485,8 +486,16 @@ async function mhitm_ad_phys(magr, mattk, mdef, mhm) {
                         /* relevant 'metal' objects are scalpel and tsurugi */
                         || objects[otmp.otyp].oc_material === METAL)
                     && (u.umonnum === M.PM_BLACK_PUDDING
-                        || u.umonnum === M.PM_BROWN_PUDDING))
-                    throw new Error('mhitm_ad_phys(): cloneu() not ported yet');
+                        || u.umonnum === M.PM_BROWN_PUDDING)) {
+                    if (tmp > 1)
+                        await exercise(A_STR, false);
+                    /* inflict damage now; we know it can't be fatal */
+                    u.mh -= tmp;
+                    game.disp_botl = true;
+                    mhm.damage = 0; /* don't inflict more damage below */
+                    if (cloneu())
+                        await You(`divide as ${mon_nam(magr)} hits you!`);
+                }
                 await rustm(game.youmonst, otmp);
                 if (was_poisoned && game.mhitu_dieroll <= 5) {
                     /* similar to mhitm_really_poison, but we don't use the
@@ -3940,7 +3949,13 @@ async function hmon_hitmon_misc_obj(hmd, mon, obj) /* obj is not NULL */ {
         hmd.dmg = 1;
         break;
     case EXPENSIVE_CAMERA:
-        throw new Error('hmon_hitmon_misc_obj(): release_camera_demon() not ported yet');
+        await You(`succeed in destroying ${ysimple_name(obj)}.  Congratulations!`);
+        await release_camera_demon(obj, game.u.ux, game.u.uy);
+        useup(obj);
+        hmd.doreturn = true;
+        hmd.retval = true;
+        return;
+        /*return TRUE;*/
     case CORPSE: /* fixed by polder@cs.vu.nl */
         if (touch_petrifies(mons[obj.corpsenm])) {
             hmd.dmg = 1;

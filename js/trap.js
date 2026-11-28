@@ -381,6 +381,7 @@ import { rndcolor } from './do_name.js';
 import { stagger } from './uhitm.js';
 import { Stunned, Halluc_resistance, HHallucination } from './youprop.js';
 import { make_hallucinated } from './potion.js';
+import { map_trap } from './display.js';
 
 
 // C ref: trap.c mk_trap_statue()
@@ -1426,7 +1427,7 @@ export function sokoban_guilt() {
 /* like seetrap() but overrides vision */
 export function feeltrap(trap) {
     trap.tseen = 1;
-    /* map_trap(trap, 1): newsym() below redisplays the remembered trap */
+    map_trap(trap, 1);
     /* in case it's beneath something, redisplay the something */
     newsym(trap.tx, trap.ty);
 }

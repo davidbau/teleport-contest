@@ -2406,7 +2406,12 @@ export function feel_location(x, y) {
                    && lev->glyph < cmap_to_glyph(S_darkroom) */
                 const idx = !rg ? -1 /* never seen: GLYPH_UNEXPLORED, not a cmap glyph */
                     : (rg.cmapidx !== undefined) ? rg.cmapidx
-                      : (rg.cmap === 'S_stone') ? 0 : undefined;
+                      : (rg.cmap === 'S_stone') ? 0
+                        /* trap glyphs (GLYPH_CMAP_B_OFF), engravings
+                           (S_engroom 21, S_engrcorr 24) and GLYPH_NOTHING
+                           all lie outside [S_stone, S_darkroom) */
+                        : (rg.trap || rg.engr || rg.nothing) ? -1
+                          : undefined;
                 if (idx === undefined && !rg.obj && !rg.kind)
                     throw new Error('feel_location(): levitation rules for a remembered glyph without a cmap index not ported yet');
                 if (idx !== undefined && idx >= 0 && idx < 20 /* S_darkroom */)

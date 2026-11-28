@@ -116,6 +116,7 @@ import { on_level } from './dungeon.js';
 import { g_at } from './vault.js';
 import { Wwalking, Flying } from './youprop.js';
 import { is_clinger } from './mondata.js';
+import { still_chewing } from './hack.js';
 import { SELL_NORMAL, SELL_DONTSELL } from './const.js';
 import { touch_artifact, retouch_equipment,
          retouch_object } from './artifact.js';
@@ -2693,8 +2694,18 @@ export async function doeat() {
         throw new Error('doeat(): edibility_prompts() not ported yet');
 
     /* from floorfood(), &hands_obj means iron bars at current spot */
-    if (otmp === hands_obj)
-        throw new Error('doeat(): eating iron bars not ported yet');
+    if (otmp === hands_obj) {
+        /* hero in metallivore form is eating [diggable] iron bars
+           at current location so skip the other assorted checks;
+           operates as if digging rather than via the eat occupation */
+        if (await still_chewing(u.ux, u.uy)
+            && game.level.at(u.ux, u.uy).typ === IRONBARS) {
+            /* this is verbose, but player will see the hero rather than the
+               bars so wouldn't know that more turns of eating are required */
+            await You("pause to swallow.");
+        }
+        return ECMD_TIME;
+    }
     /* We have to make non-foods take 1 move to eat, unless we want to
      * do ridiculous amounts of coding to deal with partly eaten plate
      * mails, players who polymorph back to human in the middle of their

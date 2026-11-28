@@ -40,8 +40,8 @@ import { resists_magm } from './mondata.js';
 import { settrack } from './track.js';
 import { set_ustuck } from './uhitm.js';
 import { Monnam, mon_nam, Amonnam } from './do_name.js';
-import { maybe_unhide_at, m_into_limbo, deal_with_overcrowding } from './mon.js';
-import { set_apparxy, mon_track_clear, dochugw, onscary } from './monmove.js';
+import { maybe_unhide_at, m_into_limbo, deal_with_overcrowding, DEADMONSTER } from './mon.js';
+import { set_apparxy, mon_track_clear, dochugw, onscary, mon_offmap } from './monmove.js';
 import { mintrap, seetrap, t_at, HOLE, TRAPDOOR, TELEP_TRAP,
          LEVEL_TELEP, MAGIC_PORTAL, NO_TRAP, Trap_Effect_Finished,
          Trap_Moved_Mon, clamp_hole_destination } from './trap.js';
@@ -62,7 +62,7 @@ import { CORPSE, AMULET_OF_YENDOR, BOULDER } from './objects.js';
 import { STRAT_APPEARMSG, RLOC_MSG, RLOC_NONE, NO_TRAP_FLAGS, BLINDED,
          BOLT_LIM } from './const.js';
 import { VAULT, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
-         TT_BURIEDBALL, LEVITATION, FLYING, TELEDS_TELEPORT } from './const.js';
+         TT_BURIEDBALL, LEVITATION, FLYING, TELEDS_TELEPORT, m_next2u } from './const.js';
 import { ECMD_OK, ECMD_TIME, TELEPORT, A_STR } from './const.js';
 import { You, set_msg_xy } from './display.js';
 import { docrt as docrt_tp } from './display.js';
@@ -459,6 +459,34 @@ export async function teleds(nux, nuy, teleds_flags) {
     if (game.level.flags?.is_invocation_lev)
         throw new Error('teleds(): invocation_message() not ported yet');
     /* notice_mon_on(); notice_all_mons(TRUE): a11y mon_notices is off */
+}
+
+// C ref: teleport.c tele_to_rnd_pet()
+/* cursed magic whistle: hero teleports to be next to a random pet */
+export async function tele_to_rnd_pet() {
+    let mtmp, pet = null;
+    let cnt = 0;
+
+    if (noteleport_level(game.youmonst)) {
+        impossible("attempt to teleport hero to be near a pet"
+                   + " on no-teleport level");
+        return;
+    }
+
+    for (mtmp = game.fmon; mtmp; mtmp = mtmp.nmon)
+        if (!DEADMONSTER(mtmp) && mtmp.mtame
+            && !mon_offmap(mtmp)) {
+            cnt++;
+            if (!rn2(cnt))
+                pet = mtmp;
+        }
+    if (pet && !m_next2u(pet)) {
+        const tx = pet.mx + rn2(3) - 1,
+            ty = pet.my + rn2(3) - 1;
+
+        if (isok(tx, ty) && await teleok(tx, ty, false))
+            await teleds(tx, ty, TELEDS_TELEPORT);
+    }
 }
 
 // C ref: teleport.c teleok()

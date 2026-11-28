@@ -39,7 +39,8 @@ import { objects, WEAPON_CLASS, TOOL_CLASS, GEM_CLASS, POTION_CLASS,
          SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS, RING_CLASS, SILVER,
          GOLD, GEMSTONE, MINERAL, STRANGE_OBJECT, is_pole, stone_missile,
          is_flimsy, greatest_erosion, is_ammo, matching_launcher,
-         ammo_and_launcher, is_missile } from './objects.js';
+         ammo_and_launcher, is_missile, SCROLL_CLASS, CLOTH } from './objects.js';
+import { Has_contents } from './const.js';
 import * as M from './monsters.js';
 import { polymon } from './polyself.js';
 import { mons } from './monsters.js';
@@ -1512,10 +1513,12 @@ function harmless_missile(obj) {
     case O.SACK:
     case O.OILSKIN_SACK:
     case O.BAG_OF_HOLDING:
-        return !(obj.cobj && obj.cobj.length);
+        return !Has_contents(obj);
     default:
-        if (obj.oclass === SPBOOK_CLASS || obj.oclass === O.SCROLL_CLASS)
-            throw new Error('harmless_missile(): paper objects not ported yet');
+        if (obj.oclass === SCROLL_CLASS) /* scrolls but not all paper objs */
+            return true;
+        if (objects[otyp].oc_material === CLOTH)
+            return true;
         break;
     }
     return false;

@@ -2173,6 +2173,58 @@ function tip_ok(obj) {
     return GETOBJ_DOWNPLAY;
 }
 
+// C ref: pickup.c choose_tip_container_menu()
+/* pick one of the containers at hero's spot (or the carried-object option) */
+async function choose_tip_container_menu() {
+    const u = game.u;
+    let n, i;
+    let otmp;
+    const dummyobj = {}; /* stands for "tip something being carried" */
+    const clr = NO_COLOR;
+
+    const win = tty_create_nhwindow(NHW_MENU);
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+
+    i = 0;
+    for (otmp of objects_at(u.ux, u.uy))
+        if (Is_container(otmp)) {
+            ++i;
+            tty_add_menu(win, null, otmp, 0, 0, ATR_NONE,
+                         clr, doname(otmp), MENU_ITEMFLAGS_NONE);
+        }
+    if (game.invent) {
+        add_menu_str(win, "");
+        /* use 'i' for inventory unless there are so many
+           containers that it's already being used */
+        const ch = (i <= 'i'.charCodeAt(0) - 'a'.charCodeAt(0)
+                    && !game.flags.lootabc) ? 'i' : 0;
+        tty_add_menu(win, null, dummyobj, ch, 0, ATR_NONE,
+                     clr, "tip something being carried",
+                     MENU_ITEMFLAGS_SELECTED);
+    }
+    tty_end_menu(win, "Tip which container?");
+    const res = await tty_select_menu(win, PICK_ONE);
+    n = res.n;
+    tty_destroy_nhwindow(win);
+    /*
+     * Deal with quirk of preselected item in pick-one menu:
+     * n ==  0 => picked preselected entry, toggling it off;
+     * n ==  1 => accepted preselected choice via SPACE or RETURN;
+     * n ==  2 => picked something other than preselected entry;
+     * n == -1 => cancelled via ESC;
+     */
+    otmp = (n <= 0) ? null : res.selected[0].item;
+    if (n > 1 && otmp === dummyobj)
+        otmp = res.selected[1].item;
+    if (otmp && otmp !== dummyobj) {
+        throw new Error('dotip(): tipcontainer() not ported yet');
+        /* tipcontainer(otmp); return ECMD_TIME; */
+    }
+    if (n === -1)
+        return ECMD_CANCEL;
+    return ECMD_OK;
+}
+
 // C ref: pickup.c dotip()
 /* #tip command -- empty container contents onto floor */
 export async function dotip() {
@@ -2201,7 +2253,11 @@ export async function dotip() {
                                      : (boxes > 1) ? "one" : "it"} while carrying so much.`;
         if (!(await check_capacity(buf)) && (await able_to_loot(cc.x, cc.y, false))) {
             if (boxes > 1) {
-                throw new Error('dotip(): choose_tip_container_menu() not ported yet');
+                let res;
+                /* pick one container via menu or ... */
+                if ((res = await choose_tip_container_menu()) !== ECMD_OK)
+                    return res;
+                /* else pick-from-gi.invent below */
             } else {
                 for (cobj of objects_at(cc.x, cc.y)) {
                     if (!Is_container(cobj))

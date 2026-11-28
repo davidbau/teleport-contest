@@ -57,7 +57,7 @@ import { is_fainted } from './eat.js';
 import { mon_track_clear } from './monmove.js';
 import { on_level } from './dungeon.js';
 import { Deaf, Strangled, Blind } from './youprop.js';
-import { u_at } from './const.js';
+import { u_at, VAULT_GUARD_TIME } from './const.js';
 import { noit_mhis } from './mhitu.js';
 import { m_carrying } from './mthrowu.js';
 
@@ -292,6 +292,13 @@ export function vault_occupied(array) {
             return r;
     }
     return 0;
+}
+
+// C ref: vault.c vault_summon_gd()
+/* called when hero blows a cursed whistle: summon a guard if in a vault */
+export function vault_summon_gd() {
+    if (vault_occupied(game.u.urooms) && !findgd())
+        game.u.uinvault = (VAULT_GUARD_TIME - 1);
 }
 
 // C ref: vault.c uleftvault()

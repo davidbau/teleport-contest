@@ -35,7 +35,7 @@ import { TELEPORT, POISON_RES, COLD_RES, SHOCK_RES, DISINT_RES, TELEPORT_CONTROL
          STEALTH, FAST, INTRINSIC } from './const.js';
 import { PM_WIZARD, PM_ELF, PM_VALKYRIE } from './monsters.js';
 import { rn2, rnl } from './rng.js';
-import { dunlev, dunlevs_in_dungeon, In_hell } from './dungeon.js';
+import { dunlev, dunlevs_in_dungeon, In_hell, get_level } from './dungeon.js';
 import {
     ROOM, CORR, DOOR, STONE, SCORR, SDOOR, DRAWBRIDGE_UP,
     IS_FURNITURE, IS_WALL, IS_POOL, IS_ROOM, LAVAPOOL, In_quest,
@@ -70,13 +70,14 @@ import { AD_RBRE, AD_PHYS, AT_MAGC, AT_BREA, M1_BREATHLESS, M1_ACID,
          PM_PIT_VIPER, PM_PAPER_GOLEM, PM_STRAW_GOLEM, PM_WOOD_GOLEM,
          PM_LEATHER_GOLEM, PM_COCKATRICE, PM_CHICKATRICE } from './monsters.js';
 import { passes_walls, monsndx, Resists_Elem } from './mondata.js';
-import { mksobj, place_object } from './mkobj.js';
+import { mksobj, place_object, add_to_migration } from './mkobj.js';
 import { stackobj } from './invent.js';
 import { dmgval } from './weapon.js';
 import { doname } from './objnam.js';
 import { monkilled, maybe_unhide_at } from './mon.js';
 import { find_mac, which_armor } from './worn.js';
-import { mtele_trap, mlevel_tele_trap, tele_trap, level_tele_trap } from './teleport.js';
+import { mtele_trap, mlevel_tele_trap, tele_trap, level_tele_trap,
+         random_teleport_level, rloco } from './teleport.js';
 import { Can_fall_thru } from './mklev.js';
 import {
     Fire_resistance, Sleep_resistance, Antimagic, Punished, Blind, Hallucination, Deaf,
@@ -95,10 +96,10 @@ import { mongone, wake_nearto, wake_nearby } from './mon.js';
 import { newsym, pline, urgent_pline, You_feel, You_hear, shieldeff } from './display.js';
 import { done } from './end.js';
 import { killer } from './topten.js';
-import { DIED } from './const.js';
+import { DIED, MIGR_RANDOM } from './const.js';
 import { cansee, couldsee } from './vision.js';
 import { m_in_air } from './monmove.js';
-import { canseemon, set_msg_xy } from './display.js';
+import { canseemon, set_msg_xy, pline_xy } from './display.js';
 import { mon_nam, Monnam, Amonnam } from './do_name.js';
 import { self_invis_message } from './potion.js';
 import { perceives, pm_invisible } from './mondata.js';
@@ -4543,8 +4544,40 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
                     }
                     break;
                 case LEVEL_TELEP:
-                case TELEP_TRAP:
-                    throw new Error('launch_obj(): rolling boulder into a teleport trap not ported yet');
+                case TELEP_TRAP: {
+                    let newlev = 0;
+
+                    if (t.ttyp === LEVEL_TELEP) {
+                        /* 20% chance of picking current level; 100% chance for
+                           that if in single-level branch (Knox) or in endgame */
+                        newlev = random_teleport_level();
+                        /* if trap doesn't work, skip "disappears" message */
+                        if (newlev === depth(u.uz))
+                            break;
+                        /*FALLTHRU*/
+                    }
+                    if (cansee(x, y))
+                        await pline_xy(x, y,
+                                       "Suddenly the rolling boulder disappears!");
+                    else if (!Deaf())
+                        await You_hear("a rumbling stop abruptly.");
+                    singleobj.otrapped = 0;
+                    if (t.ttyp === TELEP_TRAP) {
+                        await rloco(singleobj);
+                    } else {
+                        const dest = { dnum: 0, dlevel: 0 };
+
+                        add_to_migration(singleobj);
+                        get_level(dest, newlev);
+                        singleobj.ox = dest.dnum;
+                        singleobj.oy = dest.dlevel;
+                        singleobj.owornmask = MIGR_RANDOM;
+                    }
+                    seetrap(t);
+                    used_up = true;
+                    launch_drop_spot(null, 0, 0);
+                    break;
+                }
                 case PIT:
                 case SPIKED_PIT:
                 case HOLE:

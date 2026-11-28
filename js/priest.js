@@ -52,6 +52,13 @@ import { ACH_TMPL } from './const.js';
 import { Invis, Displaced, Conflict, Deaf, Hallucination } from './youprop.js';
 import { AM_MASK } from './const.js';
 import { wakeup, setmangry } from './mon.js';
+import { exercise } from './attrib.js';
+import { A_WIS, IS_DOOR, BZ_OFS_AD } from './const.js';
+import { linedup } from './monmove.js';
+import { buzz } from './zap.js';
+import { a_gname_at } from './pray.js';
+import { s_suffix, sgn } from './hacklib.js';
+import { AD_ELEC } from './monsters.js';
 
 // C ref: priest.c ALGN_SINNED, ALGN_DEVOUT
 const ALGN_SINNED = (-4); /* worse than strayed (-1..-3) */
@@ -346,6 +353,87 @@ export function findpriest(roomno) {
             return mtmp;
     }
     return null;
+}
+
+// C ref: priest.c ghod_hitsu()
+/* when attacking "priest" in his temple */
+export async function ghod_hitsu(priest) {
+    const g = game;
+    const u = g.u;
+    let troom;
+    let oldbuzzer;
+    let oldcurrwand;
+    let x, y, ax, ay;
+    const roomch = temple_occupied(u.urooms || '');
+
+    if (!roomch || !has_shrine(priest))
+        return;
+
+    ax = x = priest.epri.shrpos.x;
+    ay = y = priest.epri.shrpos.y;
+    troom = g.level.rooms[roomch.charCodeAt(0) - ROOMOFFSET];
+
+    if (u_at(x, y) || !linedup(u.ux, u.uy, x, y, 1)) {
+        if (IS_DOOR(g.level.at(u.ux, u.uy).typ)) {
+            if (u.ux === troom.lx - 1) {
+                x = troom.hx;
+                y = u.uy;
+            } else if (u.ux === troom.hx + 1) {
+                x = troom.lx;
+                y = u.uy;
+            } else if (u.uy === troom.ly - 1) {
+                x = u.ux;
+                y = troom.hy;
+            } else if (u.uy === troom.hy + 1) {
+                x = u.ux;
+                y = troom.ly;
+            }
+        } else {
+            switch (rn2(4)) {
+            case 0:
+                x = u.ux;
+                y = troom.ly;
+                break;
+            case 1:
+                x = u.ux;
+                y = troom.hy;
+                break;
+            case 2:
+                x = troom.lx;
+                y = u.uy;
+                break;
+            default:
+                x = troom.hx;
+                y = u.uy;
+                break;
+            }
+        }
+        if (!linedup(u.ux, u.uy, x, y, 1))
+            return;
+    }
+
+    switch (rn2(3)) {
+    case 0:
+        await pline(`${a_gname_at(ax, ay)} roars in anger:  "Thou shalt suffer!"`);
+        break;
+    case 1:
+        await pline(`${s_suffix(a_gname_at(ax, ay))} voice booms:  "How darest thou harm my servant!"`);
+        break;
+    default:
+        await pline(`${a_gname_at(ax, ay)} roars:  "Thou dost profane my shrine!"`);
+        break;
+    }
+
+    /* bolt of lightning cast by unspecified monster */
+    oldcurrwand = g.current_wand;
+    g.current_wand = null;
+    oldbuzzer = g.buzzer;
+    g.buzzer = null;
+    await buzz(-10 - BZ_OFS_AD(AD_ELEC) /* BZ_M_SPELL(BZ_OFS_AD(AD_ELEC)) */,
+               6, x, y, sgn(g.tbx), sgn(g.tby));
+    g.buzzer = oldbuzzer;
+    g.current_wand = oldcurrwand;
+    await exercise(A_WIS, false);
 }
 
 // C ref: priest.c angry_priest()

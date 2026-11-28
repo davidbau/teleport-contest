@@ -300,6 +300,7 @@ import { nonliving } from './makemon.js';
 import { u_teleport_mon } from './teleport.js';
 import { pline_mon } from './display.js';
 import { shieldeff } from './display.js';
+import { ghod_hitsu } from './priest.js';
 
 const invlet_basic = 52; /* C ref: invent.c */
 
@@ -3683,7 +3684,7 @@ export async function hmon(mon, obj,
                           && (mon.ispriest || mon.isshk || is_watch(mon.data)));
     const result = await hmon_hitmon(mon, obj, thrown, dieroll);
     if (mon.ispriest && !rn2(2))
-        throw new Error('hmon(): ghod_hitsu() not ported yet');
+        await ghod_hitsu(mon);
     if (anger_guards)
         await angry_guards(!!Deaf());
     return result;

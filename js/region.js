@@ -52,6 +52,7 @@ import {
     Poison_resistance, Blind, HMagical_breathing, EMagical_breathing, Half_gas_damage
 } from './youprop.js';
 import { valid_cloud_pos } from './read.js';
+import { lookup_id_mapping } from './restore.js';
 
 const NO_CALLBACK = -1;
 // C ref: defsym.h S_cloud, S_poisoncloud (cmap indices)
@@ -615,8 +616,30 @@ export function rest_regions_data(data, ghostly) {
         if (r.ttl === 0)
             remove_region(r);
         else if (ghostly && r.n_monst > 0)
-            throw new Error('rest_regions(): reset_region_mids() not ported yet');
+            reset_region_mids(r);
     }
+}
+
+// C ref: region.c reset_region_mids()
+/* update monster IDs for region being loaded from bones; `ghostly' implied */
+function reset_region_mids(reg) {
+    let i = 0, n = reg.n_monst;
+    const mid_list = reg.monsters;
+
+    while (i < n) {
+        const nid = { v: mid_list[i] };
+
+        if (!lookup_id_mapping(mid_list[i], nid)) {
+            /* shrink list to remove missing monster; order doesn't matter */
+            mid_list[i] = mid_list[--n];
+        } else {
+            /* move on to next monster */
+            mid_list[i] = nid.v;
+            ++i;
+        }
+    }
+    reg.n_monst = n;
+    return;
 }
 
 // C ref: region.c expire_gas_cloud()

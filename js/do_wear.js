@@ -1876,8 +1876,10 @@ export async function Helmet_off() {
 export async function Gloves_off() {
     const g = game;
     const tk = takeoff_ctx();
+    const gloves = g.uarmg; /* needed after uarmg has been set to Null */
     const oldprop =
         uprop(objects[g.uarmg.otyp].oc_oprop).extrinsic & ~W_ARMG; /* WORN_GLOVES */
+    const on_purpose = !g.context.mon_moving && !g.uarmg.in_use;
     tk.mask &= ~W_ARMG;
 
     switch (g.uarmg.otyp) {
@@ -1911,9 +1913,12 @@ export async function Gloves_off() {
         make_glib(0); /* for update_inventory() */
 
     /* prevent wielding cockatrice when not wearing gloves */
-    if ((g.uwep && g.uwep.otyp === O.CORPSE)
-        || (g.u.twoweap && g.uswapwep && g.uswapwep.otyp === O.CORPSE))
-        throw new Error('Gloves_off(): wielding_corpse() not ported yet');
+    if (g.uwep && g.uwep.otyp === O.CORPSE)
+        wielding_corpse(g.uwep, gloves, on_purpose);
+    /* KMH -- ...or your secondary weapon when you're wielding it
+       [This case can't actually happen; see C] */
+    if (g.u.twoweap && g.uswapwep && g.uswapwep.otyp === O.CORPSE)
+        wielding_corpse(g.uswapwep, gloves, on_purpose);
 
     /* condtests[bl_bareh].enabled: the bareh status condition isn't
        ported (off by default) */
@@ -2025,7 +2030,6 @@ async function dragon_armor_handling(otmp,   /* armor being put on or taken off 
                                      puton,  /* True: on, False: off */
                                      on_purpose) { /* voluntary removal; not applicable for putting on */
     const g = game;
-    void on_purpose;
     if (!otmp)
         return;
 
@@ -2095,9 +2099,8 @@ async function dragon_armor_handling(otmp,   /* armor being put on or taken off 
 
             /* prevent wielding cockatrice after losing stoning resistance
                when not wearing gloves; the uswapwep case is always a no-op */
-            if (!g.uarmg && ((g.uwep && g.uwep.otyp === O.CORPSE)
-                             || (g.uswapwep && g.uswapwep.otyp === O.CORPSE)))
-                throw new Error('dragon_armor_handling(): wielding_corpse() not ported yet');
+            wielding_corpse(g.uwep, otmp, on_purpose);
+            wielding_corpse(g.uswapwep, otmp, on_purpose);
         }
         break;
     case O.WHITE_DRAGON_SCALES:

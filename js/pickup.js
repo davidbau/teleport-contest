@@ -119,6 +119,20 @@ import { pick_lock, u_have_forceable_weapon, boxlock } from './lock.js';
 import { dropx } from './do.js';
 import { remove_worn_item } from './steal.js';
 import { verbalize } from './display.js';
+import { subfrombill, Shk_Your } from './shk.js';
+import { hitfloor } from './dothrow.js';
+import { doaltarobj, dropy } from './do.js';
+import { surface } from './iactions.js';
+import { upstart } from './hacklib.js';
+import { uhis } from './mhitu.js';
+import { livelog_printf, urgent_pline } from './display.js';
+import { Is_candle } from './mkobj.js';
+import { bagotricks, hornoplenty, consume_obj_charge } from './apply.js';
+import { vtense } from './objnam.js';
+import { nothing_happens, nothing_seems_to_happen, PLNMSG_OBJNAM_ONLY,
+         LL_ACHIEVE, IS_ALTAR } from './const.js';
+import { CAN_OF_GREASE, MAGIC_LAMP, FOOD_RATION, CRAM_RATION,
+         LEMBAS_WAFER } from './objects.js';
 import { distu } from './hacklib.js';
 import { add_to_minv } from './mkobj.js';
 import { g_at } from './vault.js';
@@ -2217,8 +2231,8 @@ async function choose_tip_container_menu() {
     if (n > 1 && otmp === dummyobj)
         otmp = res.selected[1].item;
     if (otmp && otmp !== dummyobj) {
-        throw new Error('dotip(): tipcontainer() not ported yet');
-        /* tipcontainer(otmp); return ECMD_TIME; */
+        await tipcontainer(otmp);
+        return ECMD_TIME;
     }
     if (n === -1)
         return ECMD_CANCEL;
@@ -2271,7 +2285,9 @@ export async function dotip() {
                         return ECMD_OK;
                     if (c === 'n')
                         continue;
-                    throw new Error('dotip(): tipcontainer() not ported yet');
+                    await tipcontainer(cobj);
+                    /* can only tip one container at a time */
+                    return ECMD_TIME;
                 }
             }
         }
@@ -2283,7 +2299,358 @@ export async function dotip() {
     if (!cobj)
         return ECMD_CANCEL;
 
-    throw new Error('dotip(): tipping a carried object not ported yet');
+    /* normal case */
+    if (Is_container(cobj) || cobj.otyp === HORN_OF_PLENTY) {
+        await tipcontainer(cobj);
+        return ECMD_TIME;
+    }
+    /* assorted other cases */
+    let spillage = null;
+    if (Is_candle(cobj) && cobj.lamplit) {
+        /* note "wax" even for tallow candles to avoid giving away info */
+        spillage = "wax";
+    } else if ((cobj.otyp === POT_OIL && cobj.lamplit)
+               || (cobj.otyp === OIL_LAMP && cobj.age !== 0)
+               || (cobj.otyp === MAGIC_LAMP && cobj.spe !== 0)) {
+        spillage = "oil";
+        /* todo: reduce potion's remaining burn timer or oil lamp's fuel */
+    } else if (cobj.otyp === CAN_OF_GREASE && cobj.spe > 0) {
+        /* charged consumed below */
+        spillage = "grease";
+    } else if (cobj.otyp === FOOD_RATION || cobj.otyp === CRAM_RATION
+               || cobj.otyp === LEMBAS_WAFER) {
+        spillage = "crumbs";
+    } else if (cobj.oclass === VENOM_CLASS) {
+        spillage = "venom";
+    }
+    if (spillage) {
+        let buf = '';
+        if (is_pool(u.ux, u.uy))
+            buf = ` and gradually ${vtense(spillage, "dissipate")}`;
+        else if (is_lava(u.ux, u.uy))
+            buf = ` and immediately ${vtense(spillage, "burn")} away`;
+        await pline(`Some ${spillage} ${vtense(spillage, "spill")} onto the ${surface(u.ux, u.uy)}${buf}.`);
+        /* shop usage message comes after the spill message */
+        if (cobj.otyp === CAN_OF_GREASE && cobj.spe > 0) {
+            consume_obj_charge(cobj, true);
+        }
+        /* something [useless] happened */
+        return ECMD_TIME;
+    }
+    /* anything not covered yet */
+    if (cobj.oclass === POTION_CLASS) /* can't pour potions... */
+        await pline_The(`${xname(cobj)} ${otense(cobj, "are")} securely sealed.`);
+    else if (game.uarmh && cobj === game.uarmh)
+        throw new Error('dotip(): tiphat() not ported yet');
+        /* return tiphat() ? ECMD_TIME : ECMD_OK; */
+    else if (cobj.otyp === STATUE)
+        await pline("Nothing interesting happens.");
+    else
+        await pline(nothing_happens);
+    return ECMD_OK;
+}
+
+// C ref: pickup.c enum tipping_check_values
+const TIPCHECK_OK = 0;
+const TIPCHECK_LOCKED = 1;
+const TIPCHECK_TRAPPED = 2;
+const TIPCHECK_CANNOT = 3;
+const TIPCHECK_EMPTY = 4;
+
+// C ref: pickup.c tipcontainer()
+async function tipcontainer(box) { /* or bag */
+    const u = game.u;
+    let ox = u.ux, oy = u.uy; /* #tip only works at hero's location */
+    let srcheld = false, dstheld = false, maybeshopgoods;
+    let targetbox = null;
+    const cancelled = { v: false };
+
+    /* box is either held or on floor at hero's spot; no need to check for
+       nesting; when held, we need to update its location to match hero's;
+       for floor, the coordinate updating is redundant */
+    const loc = get_obj_location(box, 0);
+    if (loc) {
+        ox = loc[0], oy = loc[1];
+        box.ox = ox, box.oy = oy;
+    }
+
+    /*
+     * TODO?
+     *  if 'box' is known to be empty or known to be locked, give up
+     *  before choosing 'targetbox'.
+     */
+    targetbox = await tipcontainer_gettarget(box, cancelled);
+    if (cancelled.v)
+        return;
+
+    /* Shop handling:  can't rely on the container's own unpaid
+       or no_charge status because contents might differ with it.
+       [see C comment] */
+    maybeshopgoods = !carried(box) && costly_spot(box.ox, box.oy);
+
+    if ((await tipcontainer_checks(box, targetbox, false)) !== TIPCHECK_OK)
+        return;
+    if (targetbox
+        && (await tipcontainer_checks(targetbox, null, true)) !== TIPCHECK_OK)
+        return;
+
+    {
+        let terse, highdrop = !can_reach_floor(true),
+            altarizing = IS_ALTAR(game.level.at(ox, oy).typ);
+        const cursed_mbag = (Is_mbag(box) && box.cursed);
+        let loss = 0;
+
+        srcheld = carried(box);
+        dstheld = !!(targetbox && carried(targetbox));
+        if (u.uswallow)
+            highdrop = altarizing = false;
+        terse = !(highdrop || altarizing || costly_spot(box.ox, box.oy));
+        box.cknown = 1;
+        /* Terse formatting is
+         * "Objects spill out: obj1, obj2, obj3, ..., objN."
+         * If any other messages intervene between objects, we revert to
+         * "ObjK drops to the floor.", "ObjL drops to the floor.", &c.
+         */
+        if (targetbox)
+            await pline(`${box.cobj.length > 1 ? "Objects tumble" : "An object tumbles"} into ${the(xname(targetbox))}.`);
+        else
+            await pline(`${box.cobj.length > 1 ? "Objects spill" : "An object spills"} out${terse ? ':' : '.'}`);
+
+        const contents = (box.cobj || []).slice();
+        for (let i = 0; i < contents.length; i++) {
+            const otmp = contents[i];
+            let nobj = (i + 1 < contents.length) ? contents[i + 1] : null;
+            obj_extract_self(otmp);
+            otmp.ox = box.ox, otmp.oy = box.oy;
+
+            if (box.otyp === ICE_BOX) {
+                removed_from_icebox(otmp); /* resume rotting for corpse */
+            } else if (cursed_mbag && is_boh_item_gone()) {
+                loss += await mbag_item_gone(srcheld, otmp, false);
+                /* abbreviated drop format is no longer appropriate */
+                terse = false;
+                continue;
+            }
+            if (maybeshopgoods) {
+                await addtobill(otmp, false, false, true);
+                game.iflags.suppress_price = (game.iflags.suppress_price || 0) + 1; /* doname formatting */
+            }
+
+            if (targetbox) {
+                if (Is_mbag(targetbox) && mbag_explodes(otmp, 0)) {
+                    livelog_printf(LL_ACHIEVE,
+                                   `just blew up ${uhis()} bag of holding via tipping`);
+                    /* explicitly mention what item is triggering explosion */
+                    await urgent_pline(
+                   `As ${doname(otmp)} ${otense(otmp, "tumble")} inside, you are blasted by a magical explosion!`);
+                    throw new Error('tipcontainer(): magic bag explosion (do_boh_explosion()) not ported yet');
+                } else {
+                    add_to_container(targetbox, otmp);
+                }
+            } else if (highdrop) {
+                otmp.how_lost = LOST_DROPPED;
+                /* might break or fall down stairs; handles altars itself */
+                await hitfloor(otmp, true);
+            } else {
+                if (altarizing) {
+                    await doaltarobj(otmp);
+                } else if (!terse) {
+                    await pline(`${Doname2(otmp)} ${otense(otmp, "drop")} to the ${surface(ox, oy)}.`);
+                } else {
+                    await pline(`${doname(otmp)}${nobj ? ',' : '.'}`);
+                    game.iflags.last_msg = PLNMSG_OBJNAM_ONLY;
+                }
+                otmp.how_lost = LOST_DROPPED;
+                await dropy(otmp);
+                if (game.iflags.last_msg !== PLNMSG_OBJNAM_ONLY)
+                    terse = false; /* terse formatting has been interrupted */
+            }
+
+            if (maybeshopgoods)
+                game.iflags.suppress_price--; /* reset */
+        }
+        if (loss) /* magic bag lost some shop goods */
+            await You(`owe ${loss} ${currency(loss)} for lost merchandise.`);
+        box.owt = weight(box); /* mbag_item_gone() doesn't update this */
+        if (targetbox)
+            targetbox.owt = weight(targetbox);
+        if (srcheld || dstheld)
+            await encumber_msg();
+    }
+
+    /* if (srcheld || dstheld) update_inventory(); */
+}
+
+// C ref: pickup.c tipcontainer_gettarget()
+/* ask user for a carried container into which they want box to be emptied;
+   cancelled is TRUE if user cancelled the menu pick; hands aren't required
+   when tipping to the floor but are when tipping into another container */
+async function tipcontainer_gettarget(box, cancelled) {
+    let n, n_conts;
+    let otmp;
+    let hands_available = true, exclude_it;
+    const clr = NO_COLOR;
+    const dummyobj = {}; /* lint suppression; only its address matters */
+
+    const win = tty_create_nhwindow(NHW_MENU_QC);
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+
+    /* tip to floor does not require free hands */
+    tty_add_menu(win, null, dummyobj, '-', 0, ATR_NONE, clr,
+                 /* [TODO? vary destination string depending on surface()] */
+                 "on the floor", MENU_ITEMFLAGS_SELECTED);
+    add_menu_str(win, "");
+
+    n_conts = 0;
+    for (otmp = game.invent; otmp; otmp = otmp.nobj) {
+        if (otmp === box)
+            continue;
+        /* skip non-containers; bag of tricks passes Is_container() test,
+           only include it if it isn't known to be a bag of tricks */
+        if (!Is_container(otmp)
+            || (otmp.otyp === BAG_OF_TRICKS && otmp.dknown
+                && objects[otmp.otyp].oc_name_known))
+            continue;
+        if (!n_conts++)
+            hands_available = await u_handsy(); /* might issue message */
+        /* container-to-container tip requires free hands;
+           exclude container as possible target when known to be locked */
+        exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
+        const buf = `${!exclude_it ? "" : "    "}${doname(otmp)}`;
+        tty_add_menu(win, null, !exclude_it ? otmp : null,
+                     !exclude_it ? otmp.invlet : 0, 0,
+                     ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
+    }
+
+    tty_end_menu(win, `Where to tip the contents of ${doname(box)}`);
+    const res = await tty_select_menu(win, PICK_ONE);
+    n = res.n;
+    tty_destroy_nhwindow(win);
+
+    otmp = null;
+    if (n > 0 && res.selected && res.selected.length) {
+        otmp = res.selected[0].item;
+        /* PICK_ONE with a preselected item might return 2;
+           if so, choose the one that wasn't preselected */
+        if (n > 1 && otmp === dummyobj)
+            otmp = res.selected[1].item;
+        if (otmp === dummyobj)
+            otmp = null;
+    }
+    cancelled.v = (n === -1);
+    return otmp;
+}
+
+// C ref: pickup.c tipcontainer_checks()
+/* Perform check on box if we can tip it.
+   Returns one of TIPCHECK_foo values.
+   If allowempty if TRUE, return TIPCHECK_OK instead of TIPCHECK_EMPTY. */
+async function tipcontainer_checks(
+    box,        /* container player wants to tip */
+    targetbox,  /* destination (used here for horn of plenty) */
+    allowempty) /* affects result when box is empty */
+{
+    /* undiscovered bag of tricks is acceptable as a container-to-container
+       destination but it can't receive items; it has to be opened in
+       preparation so apply it once before even trying to tip source box */
+    if (targetbox && targetbox.otyp === BAG_OF_TRICKS) {
+        const seencount = { n: 0 };
+
+        await bagotricks(targetbox, false, seencount);
+        return TIPCHECK_CANNOT;
+    }
+
+    /* caveat: this assumes that cknown, lknown, olocked, and otrapped
+       fields haven't been overloaded to mean something special for the
+       non-standard "container" horn of plenty */
+    if (!box.lknown) {
+        box.lknown = 1;
+        /* if (carried(box)) update_inventory(); */
+    }
+
+    if (box.olocked) {
+        await pline(`${upstart(thesimpleoname(box))} is locked.`);
+        return TIPCHECK_LOCKED;
+
+    } else if (box.otrapped) {
+        /* we're not reaching inside but we're still handling it... */
+        await chest_trap(box, HAND, false);
+        /* even if the trap fails, you've used up this turn */
+        if (game.multi >= 0) { /* in case we didn't become paralyzed */
+            nomul(-1);
+            game.multi_reason = "tipping a container";
+            game.nomovemsg = "";
+        }
+        return TIPCHECK_TRAPPED;
+
+    } else if (box.otyp === BAG_OF_TRICKS || box.otyp === HORN_OF_PLENTY) {
+        let res = TIPCHECK_OK;
+        const bag = (box.otyp === BAG_OF_TRICKS);
+        const old_spe = box.spe;
+        const seen = { n: 0 };
+        let totseen;
+        const maybeshopgoods = (!carried(box)
+                                && costly_spot(box.ox, box.oy));
+        let ox = game.u.ux, oy = game.u.uy;
+
+        if (targetbox
+            && ((res = await tipcontainer_checks(targetbox, null, true))
+                !== TIPCHECK_OK))
+            return res;
+
+        const loc = get_obj_location(box, 0);
+        if (loc) {
+            ox = loc[0], oy = loc[1];
+            box.ox = ox, box.oy = oy;
+        }
+
+        if (maybeshopgoods && !box.no_charge)
+            await addtobill(box, false, false, true);
+        /* apply this bag/horn until empty or monster/object creation fails
+           (if the latter occurs, force the former...) */
+        seen.n = totseen = 0;
+        do {
+            if (!(bag ? await bagotricks(box, true, seen)
+                      : await hornoplenty(box, true, targetbox)))
+                break;
+            totseen += seen.n;
+        } while (box.spe > 0);
+
+        if (box.spe < old_spe) {
+            if (bag && !totseen)
+                await pline(nothing_seems_to_happen);
+            /* check_unpaid wants to see a non-zero charge count */
+            box.spe = old_spe;
+            if (box.unpaid && game.u.ushops
+                && !(box.spe <= 0 && objects[box.otyp].oc_charged))
+                throw new Error('tipcontainer_checks(): check_unpaid_usage() not ported yet');
+            box.spe = 0; /* empty */
+            box.cknown = 1;
+        }
+        if (maybeshopgoods && !box.no_charge)
+            subfrombill(box, shop_keeper(in_rooms(ox, oy, SHOPBASE).charCodeAt(0)));
+        return TIPCHECK_CANNOT; /* actually means 'already done' */
+
+    } else if (SchroedingersBox(box)) {
+        let empty_it = false;
+
+        await observe_quantum_cat(box, true, true);
+        if (!Has_contents(box)) /* evidently a live cat came out */
+            /* container type of "large box" is inferred */
+            await pline(`${Shk_Your(box)}box is now empty.`);
+        else /* holds cat corpse */
+            empty_it = true;
+        box.cknown = 1;
+        return (empty_it || allowempty) ? TIPCHECK_OK : TIPCHECK_EMPTY;
+
+    } else if (!allowempty && !Has_contents(box)) {
+        box.cknown = 1;
+        await pline(`${upstart(thesimpleoname(box))} is empty.`);
+        return TIPCHECK_EMPTY;
+
+    }
+
+    return TIPCHECK_OK;
 }
 
 // C ref: pickup.c able_to_loot()

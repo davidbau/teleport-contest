@@ -219,7 +219,7 @@ import { mons as mons_ls, PM_LONG_WORM as PM_LONG_WORM_LS, M1_UNSOLID as M1_UNSO
 import { MS_SILENT as MS_SILENT_LS } from './monsters.js';
 import { find_mid } from './light.js';
 import { FM_FMON, RLOC_NOMSG, XKILL_NOMSG, m_next2u } from './const.js';
-import { mnexto } from './teleport.js';
+import { mnexto, noteleport_level, tele_to_rnd_pet } from './teleport.js';
 import { You_feel } from './display.js';
 import { impossible } from './hack.js';
 import { um_dist } from './shk.js';
@@ -272,7 +272,7 @@ import { upstart } from './hacklib.js';
 import { mhe } from './mhitu.js';
 import { mpickobj } from './steal.js';
 import { tele_restrict, rloc } from './teleport.js';
-import { RLOC_MSG } from './const.js';
+import { RLOC_MSG, RLOC_NONE, NO_TRAP_FLAGS, PLNMSG_enum } from './const.js';
 /* do_blinding_ray() */
 import { FLASHED_LIGHT } from './const.js';
 import { flash_hits_mon } from './uhitm.js';
@@ -309,6 +309,11 @@ import { encumber_msg as encumber_msg_hp } from './pickup.js';
 import { carried as carried_hp, FOOD_CLASS as FOOD_CLASS_HP } from './objects.js';
 import { IRONBARS as IRONBARS_HP, IS_ALTAR as IS_ALTAR_HP } from './const.js';
 import { vault_summon_gd } from './vault.js';
+import { unbless } from './mkobj.js';
+import { Yobjnam2 } from './objnam.js';
+import { y_monnam } from './do_name.js';
+import { change_luck } from './attrib.js';
+import { mintrap, Trap_Killed_Mon } from './trap.js';
 
 // C ref: apply.c its_dead() -- the stethoscope applied to a corpse or
 // statue at <rx,ry>; returns TRUE if it gave a message
@@ -1168,8 +1173,9 @@ async function do_break_wand(obj) {
     return ECMD_TIME;
 }
 
-// C ref: apply.c whistle_str[]
-const whistle_str = (s) => `produce a ${s} whistling sound.`;
+// C ref: apply.c whistle_str[], alt_whistle_str[]
+const whistle_str = (s) => `produce a ${s} whistling sound.`,
+    alt_whistle_str = (s) => `produce a ${s}, sharp vibration.`;
 
 // C ref: apply.c use_whistle()
 async function use_whistle(obj) {
@@ -1187,6 +1193,151 @@ async function use_whistle(obj) {
         if (obj.cursed)
             vault_summon_gd();
     }
+}
+
+// C ref: apply.c use_magic_whistle()
+async function use_magic_whistle(obj) {
+    if (!can_blow(game.youmonst)) {
+        await You("are incapable of using the whistle.");
+    } else if (obj.cursed && !rn2(2)) {
+        await You(`produce a ${Underwater() ? "very " : ""}high-${
+            Deaf() ? "frequency vibration" : "pitched humming noise"}.`);
+        await wake_nearby_bl(true);
+        if (!rn2(2) && !noteleport_level(game.youmonst))
+            await tele_to_rnd_pet();
+    } else {
+        /* it's magic!  it works underwater too (at a higher pitch) */
+        await You((Deaf() ? alt_whistle_str : whistle_str)(
+            Hallucination() ? "normal"
+            : (Underwater() && !Deaf()) ? "strange, high-pitched"
+              : "strange"));
+        /* Soundeffect(se_shrill_whistle, 80) */
+        await magic_whistled(obj);
+    }
+}
+
+// C ref: apply.c magic_whistled()
+/* 'obj' is assumed to be a magic whistle */
+async function magic_whistled(obj) {
+    const g = game;
+    let mtmp, nextmon;
+    let buf = '', mnam = null,
+        shiftbuf = '', appearbuf = '', disappearbuf = '';
+    let oseen, nseen;
+    const already_discovered = !!objects[obj.otyp].oc_name_known;
+    let omx, omy, shift = 0, appear = 0, disappear = 0, trapped = 0;
+
+    /* stasis prevents magic-whistling */
+    if ((g.level.flags.stasis_until || 0) >= g.moves)
+        return;
+
+    for (mtmp = g.fmon; mtmp; mtmp = nextmon) {
+        nextmon = mtmp.nmon; /* trap might kill mon */
+        if (DEADMONSTER(mtmp))
+            continue;
+        /* only tame monsters are affected;
+           steed is already at your location, so not affected;
+           this avoids trap issues if you're on a trap location */
+        if (!mtmp.mtame || mtmp === g.u.usteed)
+            continue;
+        if (mtmp.mtrapped) {
+            /* no longer in previous trap (affects mintrap) */
+            mtmp.mtrapped = 0;
+            await fill_pit(mtmp.mx, mtmp.my);
+        }
+
+        oseen = canspotmon(mtmp); /* old 'seen' status */
+        if (oseen) /* get name in case it's one we'll remember */
+            mnam = y_monnam(mtmp); /* before mnexto(); it might disappear */
+        /* mimic must be revealed before we know whether it
+           actually moves because line-of-sight may change */
+        if (mtmp.m_ap_type)
+            seemimic_ap(mtmp);
+        omx = mtmp.mx, omy = mtmp.my;
+        await mnexto(mtmp, !already_discovered ? RLOC_MSG : RLOC_NONE);
+
+        if (mtmp.mx !== omx || mtmp.my !== omy) {
+            if (mtmp.mundetected) { /* reveal non-mimic hider that moved */
+                mtmp.mundetected = 0;
+                newsym(mtmp.mx, mtmp.my);
+            }
+            /* teleporting onto a trap introduces message sequencing
+               issues; check whether pline() got called during mintrap():
+               iflags.last_msg will be changed from the value set here
+               to PLNMSG_UNKNOWN in that situation */
+            g.iflags.last_msg = PLNMSG_enum; /* not a specific message */
+            if (await mintrap(mtmp, NO_TRAP_FLAGS) === Trap_Killed_Mon)
+                change_luck(-1);
+            if (g.iflags.last_msg !== PLNMSG_enum) {
+                ++trapped;
+                continue;
+            }
+            /* dying while seen would have issued a message and not get here;
+               being sent to an unseen location and dying there should be
+               included in the disappeared case */
+            nseen = DEADMONSTER(mtmp) ? false : canspotmon(mtmp);
+
+            if (nseen) {
+                mnam = y_monnam(mtmp);
+                if (oseen) {
+                    if (++shift === 1)
+                        shiftbuf = `${mnam} shifts location`;
+                } else {
+                    if (++appear === 1)
+                        appearbuf = `${mnam} appears`;
+                }
+            } else if (oseen) {
+                if (++disappear === 1)
+                    disappearbuf = `${mnam} disappears`;
+            }
+        }
+    }
+
+    if (!already_discovered) {
+        /* message(s) were handled by rloc(); if only noticeable change was
+           pet(s) disappearing, the magic whistle won't become discovered */
+        if (shift + appear + trapped > 0)
+            makeknown(obj.otyp);
+    } else {
+        const HowMany = (n) => ((n < 2) ? "sqrt(-1)"
+                                : (n === 2) ? "two"
+                                  : (n === 3) ? "three"
+                                    : (n === 4) ? "four"
+                                      : (n <= 7) ? "several"
+                                        : "many");
+        /* magic whistle is already discovered so rloc() message(s)
+           were suppressed above; if any discernible relocation occurred,
+           construct a message now and issue it below */
+        if (shift > 0) {
+            if (shift > 1)
+                shiftbuf = `${HowMany(shift)} creatures shift locations`;
+            buf = upstart(shiftbuf);
+        }
+        if (appear > 0) {
+            if (appear > 1)
+                appearbuf = `${HowMany(appear)} ${
+                    (shift === 0) ? "creatures"
+                    : (shift === 1) ? "other creatures"
+                      : "others"} appear`;
+            if (shift === 0)
+                buf = upstart(appearbuf);
+            else
+                buf += `${disappear ? "," : " and"} ${appearbuf}`;
+        }
+        if (disappear > 0) {
+            if (disappear > 1)
+                disappearbuf = `${HowMany(disappear)} ${
+                    (shift === 0 && appear === 0) ? "creatures"
+                    : (shift < 2 && appear < 2) ? "other creatures"
+                      : "others"} disappear`;
+            if (shift + appear === 0)
+                buf = upstart(disappearbuf);
+            else
+                buf += `${(shift && appear) ? "," : ""} and ${disappearbuf}`;
+        }
+    }
+    if (buf)
+        await pline(`${buf}.`);
 }
 
 // C ref: apply.c doapply() -- the #apply command
@@ -1270,15 +1421,26 @@ export async function doapply() {
     case O.SADDLE:
         throw new Error('doapply(): use_saddle() not ported yet');
     case O.MAGIC_WHISTLE:
-        throw new Error('doapply(): use_magic_whistle() not ported yet');
+        await use_magic_whistle(obj);
+        break;
     case O.TIN_WHISTLE:
         await use_whistle(obj);
         break;
     case EUCALYPTUS_LEAF:
         /* MRKR: Every Druid knows that you can blow on a leaf */
-        if (obj.blessed)
-            throw new Error('doapply(): blessed eucalyptus leaf (use_magic_whistle()) not ported yet');
-        await use_whistle(obj);
+        if (obj.blessed) {
+            await use_magic_whistle(obj);
+            /* sometimes the blessing will be worn off */
+            if (!rn2(49)) {
+                if (!Blind()) {
+                    await pline(`${Yobjnam2(obj, "glow")} ${hcolor("brown")}.`);
+                    obj.bknown = 1; /* set_bknown(obj, 1) */
+                }
+                unbless(obj);
+            }
+        } else {
+            await use_whistle(obj);
+        }
         break;
     case O.STETHOSCOPE:
         res = await use_stethoscope(obj);

@@ -200,7 +200,7 @@ import { dismount_steed } from './steed.js';
 import { bury_an_obj } from './dig.js';
 import { dryup } from './fountain.js';
 import { explode } from './explode.js';
-import { p_coaligned } from './priest.js';
+import { p_coaligned, ghod_hitsu } from './priest.js';
 import { A_NONE } from './const.js';
 import { AD_ELEC as AD_ELEC_MN, AD_FIRE as AD_FIRE_MN,
          AD_COLD as AD_COLD_MN } from './monsters.js';
@@ -1975,7 +1975,7 @@ export async function wakeup(mtmp, via_attack) {
         await setmangry(mtmp, true);
         if (was_peaceful) {
             if (mtmp.ispriest && in_rooms(mtmp.mx, mtmp.my, TEMPLE).length)
-                throw new Error('wakeup(): ghod_hitsu() not ported yet');
+                await ghod_hitsu(mtmp);
             if (mtmp.isshk && !(game.u.ushops && game.u.ushops.length))
                 hot_pursuit(mtmp);
         }

@@ -371,7 +371,7 @@ import { PM_STONE_GOLEM } from './monsters.js';
 import { polymon } from './polyself.js';
 import { bury_an_obj } from './dig.js';
 import { destroy_drawbridge } from './dbridge.js';
-import { maybe_dunk_boulders } from './apply.js';
+import { maybe_dunk_boulders, splash_lit } from './apply.js';
 import { spot_checks } from './hack.js';
 import { sellobj } from './shk.js';
 import { pline_mon } from './display.js';
@@ -1927,8 +1927,8 @@ export async function water_damage(
     if (!obj)
         return ER_NOTHING;
 
-    if (obj.lamplit) /* splash_lit(obj) */
-        throw new Error('water_damage(): splash_lit() not ported yet');
+    if (await splash_lit(obj))
+        return ER_DAMAGED;
 
     if (!ostr)
         ostr = cxname(obj);
@@ -2379,7 +2379,7 @@ async function trapeffect_rust_trap(mtmp, trap, trflags) {
                 nextobj = otmp.nobj;
                 if (otmp.lamplit && otmp !== game.uwep
                     && (otmp !== game.uswapwep || !u.twoweap))
-                    throw new Error('trapeffect_rust_trap(): splash_lit() not ported yet');
+                    await splash_lit(otmp);
             }
             if (game.uarmc)
                 await water_damage(game.uarmc, cloak_simple_name(game.uarmc), true);
@@ -2444,7 +2444,7 @@ async function trapeffect_rust_trap(mtmp, trap, trflags) {
                 if (otmp.lamplit
                     /* exclude weapon(s) because cases 1 and 2 do them */
                     && (otmp.owornmask & (W_WEP | W_SWAPWEP)) === 0)
-                    throw new Error('trapeffect_rust_trap(): splash_lit() not ported yet');
+                    await splash_lit(otmp);
             if ((target = which_armor(mtmp, W_ARMC)) != null)
                 await water_damage(target, cloak_simple_name(target), true);
             else if ((target = which_armor(mtmp, W_ARM)) != null)

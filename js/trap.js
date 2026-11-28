@@ -88,7 +88,7 @@ import {
 import { Upolyd, Luck } from './const.js';
 import { uprop } from './youprop.js';
 import { rndmonnum_adj, mkcorpstat, add_to_container, weight } from './mkobj.js';
-import { makemon, sobj_at, is_pool, is_lava, closed_door, goodpos } from './makemon.js';
+import { makemon, makemon_flush_msg, sobj_at, is_pool, is_lava, closed_door, goodpos } from './makemon.js';
 import { crawl_destination } from './hack.js';
 import { linedup } from './monmove.js';
 import { xdir, ydir, N_DIRS, ZAP_POS, is_xport } from './const.js';
@@ -3814,8 +3814,15 @@ async function domagictrap() {
             incr_itimeout_tr(DEAF, rn1(5, 15));
             game.disp_botl = true;
         }
-        while (cnt--)
-            makemon(null, u.ux, u.uy, NO_MM_FLAGS);
+        while (cnt--) {
+            game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+            try {
+                makemon(null, u.ux, u.uy, NO_MM_FLAGS);
+            } finally {
+                game.makemon_want_msg = false;
+            }
+            await makemon_flush_msg();
+        }
         /* roar: wake monsters in vicinity, after placing trap-created ones */
         await wake_nearto(u.ux, u.uy, 7 * 7);
         /* [flash: should probably also hit nearby gremlins with light] */

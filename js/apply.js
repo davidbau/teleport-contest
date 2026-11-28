@@ -1127,7 +1127,13 @@ async function do_break_wand(obj) {
             continue;
         } else if (obj.otyp === O.WAN_CREATE_MONSTER) {
             /* u.ux,u.uy creates it near you--x,y might create it in rock */
-            makemon_bw(null, u.ux, u.uy, NO_MM_FLAGS_BW);
+            game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+            try {
+                makemon_bw(null, u.ux, u.uy, NO_MM_FLAGS_BW);
+            } finally {
+                game.makemon_want_msg = false;
+            }
+            await makemon_flush_msg();
             continue;
         } else if (x !== u.ux || y !== u.uy) {
             /*

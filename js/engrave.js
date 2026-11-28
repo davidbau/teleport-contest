@@ -56,7 +56,7 @@ import {
 } from './display.js';
 import { ceiling } from './dungeon.js';
 import { surface } from './iactions.js';
-import { is_lava, is_pool, goodpos, makemon } from './makemon.js';
+import { is_lava, is_pool, goodpos, makemon, makemon_flush_msg } from './makemon.js';
 import { check_capacity } from './hack.js';
 import { is_demon, is_vampire, resists_blnd } from './mondata.js';
 import { is_ice } from './dig.js';
@@ -1486,7 +1486,13 @@ export async function disturb_grave(x, y) {
     } else {
         await You("disturb the undead!");
         lev.disturbed = 1;
-        makemon(mons[PM_GHOUL], x, y, NO_MM_FLAGS);
+        game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+        try {
+            makemon(mons[PM_GHOUL], x, y, NO_MM_FLAGS);
+        } finally {
+            game.makemon_want_msg = false;
+        }
+        await makemon_flush_msg();
         await exercise(A_WIS, false);
     }
 }

@@ -107,6 +107,13 @@ import { SICK_VOMITABLE, SICK_ALL } from './const.js';
 import { paranoid_query, donull } from './cmd.js';
 import { tty_yn_function } from './wintty.js';
 import { safe_qbuf, encumber_msg, sellobj_state } from './pickup.js';
+import { t_at, deltrap, reset_utrap } from './trap.js';
+import { mksobj, obj_extract_self } from './mkobj.js';
+import { BEARTRAP } from './objects.js';
+import { BEAR_TRAP, TT_BEARTRAP, IRONBARS, W_NONDIGGABLE, u_at } from './const.js';
+import { digging_ctx } from './dig.js';
+import { on_level } from './dungeon.js';
+import { g_at } from './vault.js';
 import { SELL_NORMAL, SELL_DONTSELL } from './const.js';
 import { touch_artifact, retouch_equipment,
          retouch_object } from './artifact.js';
@@ -2525,8 +2532,7 @@ function eat_ok(obj) {
 }
 
 // C ref: eat.c floorfood() -- returns an object to eat; for #eat only so
-// far (sacrifice and tinning aren't ported), and metallivore floor food
-// (bear traps, iron bars, gold) is not ported yet
+// far (sacrifice and tinning aren't ported)
 async function floorfood(verb, corpsecheck) {
     const uptr = game.youmonst.data;
     const feeding = (verb === "eat");
@@ -2542,8 +2548,77 @@ async function floorfood(verb, corpsecheck) {
     if (!skipfloor && (is_pool(ux, uy) || is_lava(ux, uy)))
         throw new Error('floorfood(): eating over water/lava not ported yet');
     if (!skipfloor) {
-        if (feeding && metallivorous(uptr))
-            throw new Error('floorfood(): metallivore floor food not ported yet');
+        if (feeding && metallivorous(uptr)) {
+            let gold;
+            const ttmp = t_at(ux, uy);
+
+            if (ttmp && ttmp.tseen && ttmp.ttyp === BEAR_TRAP) {
+                const u_in_beartrap = !!(game.u.utrap
+                                         && game.u.utraptype === TT_BEARTRAP);
+
+                /* If not already stuck in the trap, perhaps there should
+                   be a chance to becoming trapped?  Probably not, because
+                   then the trap would just get eaten on the _next_ turn... */
+                let qbuf = `There is a bear trap here (${
+                    u_in_beartrap ? "holding you" : "armed"}); eat it?`;
+                if ((c = await tty_yn_function(qbuf, "ynq", 'n')) === 'y') {
+                    deltrap(ttmp);
+                    if (u_in_beartrap)
+                        await reset_utrap(true);
+                    const beartrap = mksobj(BEARTRAP, true, false);
+                    qbuf = `You only manage to ${
+                        u_in_beartrap ? "free yourself from" : "disarm"} the bear trap.`;
+                    if (await check_capacity(qbuf) && beartrap) {
+                        obj_extract_self(beartrap);
+                        await dropy(beartrap); /* put it on the floor */
+                        return null;
+                    }
+                    return beartrap;
+                } else if (c === 'q') {
+                    return null;
+                }
+                ++getobj_else;
+            }
+            const lev = game.level.at(ux, uy);
+            if (lev.typ === IRONBARS) {
+                /* already verified that hero is metallivorous above */
+                const nodig = ((lev.wall_info ?? 0) & W_NONDIGGABLE) !== 0;
+
+                c = 'n';
+                let qbuf = "There are iron bars here";
+                if (nodig || game.u.uhunger > 1500) {
+                    await pline(`${qbuf} but you ${
+                        nodig ? "cannot" : "are too full to"} eat them.`);
+                } else {
+                    const digging = digging_ctx();
+                    qbuf += (!digging.chew
+                             || !u_at(digging.pos.x, digging.pos.y)
+                             || !on_level(digging.level, game.u.uz))
+                            ? "; eat them?"
+                            : "; resume eating them?";
+                    c = await tty_yn_function(qbuf, "ynq", 'n');
+                }
+                if (c === 'y')
+                    return hands_obj;
+                else if (c === 'q')
+                    return null;
+                ++getobj_else;
+            }
+            if (uptr !== mons[M.PM_RUST_MONSTER]
+                && (gold = g_at(ux, uy)) != null) {
+                let qbuf;
+                if (gold.quan === 1)
+                    qbuf = "There is 1 gold piece here; eat it?";
+                else
+                    qbuf = `There are ${gold.quan} gold pieces here; eat them?`;
+                if ((c = await tty_yn_function(qbuf, "ynq", 'n')) === 'y') {
+                    return gold;
+                } else if (c === 'q') {
+                    return null;
+                }
+                ++getobj_else;
+            }
+        }
 
         /* Is there some food (probably a heavy corpse) here on the ground? */
         for (const o of (game.level.objects || []).slice()) {

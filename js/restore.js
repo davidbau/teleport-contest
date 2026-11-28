@@ -22,7 +22,7 @@ import { restpriest } from './priest.js';
 import { Sfi, Sf_eof, rewind_nhfile, close_nhfile } from './sfbase.js';
 import { restore_timers as restore_timers_from, run_timers, relink_timers } from './timeout.js';
 import { restore_light_sources as restore_light_sources_from, relink_light_sources } from './light.js';
-import { RANGE_GLOBAL, RANGE_LEVEL } from './const.js';
+import { RANGE_GLOBAL, RANGE_LEVEL, M_AP_TYPE, M_AP_NOTHING, M_AP_MONSTER } from './const.js';
 import { create_levelfile, delete_savefile, get_freeing_nhfile, validate,
          HACK_UID } from './files.js';
 import { savelev, rest_adjust_levelflags, relative_time_to_moves,
@@ -36,9 +36,10 @@ import { stairway_at } from './display.js';
 import { place_monster, pm_to_cham, hideunder } from './makemon.js';
 import { rest_worm, place_wsegs } from './worm.js';
 import { set_ustuck } from './uhitm.js';
-import { monsndx, is_unicorn } from './mondata.js';
+import { monsndx, is_unicorn, is_were } from './mondata.js';
 import { rnd } from './rng.js';
-import { hide_monst } from './mon.js';
+import { hide_monst, seemimic } from './mon.js';
+import { finish_meating } from './dogmove.js';
 import { mon_catchup_elapsed_time } from './dog.js';
 import { rest_regions_data } from './region.js';
 import { role_init } from './role.js';
@@ -70,7 +71,7 @@ import { done } from './end.js';
 import { fruitadd } from './options.js';
 import { SLIME_MOLD, BRASS_LANTERN, OIL_LAMP, CANDELABRUM_OF_INVOCATION,
          TALLOW_CANDLE, WAX_CANDLE, POT_OIL } from './objects.js';
-import { S_UNICORN, M2_JEWELS } from './monsters.js';
+import { S_UNICORN, M2_JEWELS, S_HUMAN } from './monsters.js';
 import { xname as xname_rs } from './objnam.js';
 import { useup as useup_rs } from './invent.js';
 import { restore_waterlevel } from './mkmaze.js';
@@ -1154,7 +1155,26 @@ export function restore_cham(mon) {
         || u.uprops?.[PROT_FROM_SHAPE_CHANGERS]?.extrinsic;
     if (Protection_from_shape_changers || mon.mcan) {
         /* force chameleon or mimic to revert to its natural shape */
-        throw new Error('restore_cham(): normal_shape() not ported yet');
+        /* normal_shape(mon): its newcham() and new_were() are async in this
+           port and this restore path is not, so they stay an explicit stop;
+           for any other monster normal_shape() only does the part below */
+        if (ismnum(mon.cham ?? NON_PM)
+            || (is_were(mon.data) && mon.data.mlet !== S_HUMAN))
+            throw new Error('restore_cham(): normal_shape() of a shapeshifter not ported yet');
+        if (M_AP_TYPE(mon) !== M_AP_NOTHING) {
+            /* this used to include a cansee() check but Protection_from_
+               _shape_changers shouldn't be trumped by being unseen */
+            if (!mon.meating) {
+                /* make revealed mimic fall asleep in lieu of shape change */
+                if (M_AP_TYPE(mon) !== M_AP_MONSTER)
+                    mon.msleeping = 1;
+                seemimic(mon);
+            } else {
+                /* quickmimic: pet is midst of eating a mimic corpse;
+                   this terminates the meal early */
+                finish_meating(mon);
+            }
+        }
     } else if (mon.cham === NON_PM) {
         /* chameleon doesn't change shape here, just gets allowed to do so */
         mon.cham = pm_to_cham(monsndx(mon.data));

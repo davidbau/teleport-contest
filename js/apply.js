@@ -147,12 +147,12 @@ import { zappable as zappable_bw, release_hold as release_hold_bw,
          zapsetup as zapsetup_bw, zapwrapup as zapwrapup_bw, bhitm as bhitm_bw,
          bhitpile as bhitpile_bw, bhito as bhito_bw } from './zap.js';
 import { explode as explode_bw } from './explode.js';
-import { makemon as makemon_bw } from './makemon.js';
+import { makemon as makemon_bw, makemon_flush_msg } from './makemon.js';
 import { bot as bot_bw } from './display.js';
 import { pay_for_damage as pay_for_damage_bw } from './shk.js';
 import { litroom as litroom_bw } from './read.js';
 import { M_AP_TYPE as M_AP_TYPE_AP, M_AP_OBJECT as M_AP_OBJECT_AP,
-         M_AP_MONSTER as M_AP_MONSTER_AP,
+         M_AP_MONSTER as M_AP_MONSTER_AP, M_AP_NOTHING as M_AP_NOTHING_AP,
          M_AP_FURNITURE as M_AP_FURNITURE_AP } from './const.js';
 import { simple_typename } from './objnam.js';
 import { pmname as pmname_ap, Mgender as Mgender_ap } from './do_name.js';
@@ -1405,7 +1405,8 @@ export async function doapply() {
         res = await use_container(obj, true, false);
         break;
     case O.BAG_OF_TRICKS:
-        throw new Error('doapply(): bagotricks() not ported yet');
+        await bagotricks(obj, false, null);
+        break;
     case O.CAN_OF_GREASE:
         throw new Error('doapply(): use_grease() not ported yet');
     case O.LOCK_PICK:
@@ -3604,6 +3605,65 @@ async function flip_coin(obj) {
         await pline(`It comes up ${rn2(2) ? "heads" : "tails"}.`);
     }
     return ECMD_TIME;
+}
+
+// C ref: makemon.c bagotricks()
+/* release monster from bag of tricks; return number of monsters created */
+export async function bagotricks(
+    bag,
+    tipping,   /* caller emptying entirely; affects shop handling */
+    seencount) /* secondary output ({ n }) */
+{
+    const u = game.u;
+    let moncount = 0;
+
+    if (!bag || bag.otyp !== O.BAG_OF_TRICKS) {
+        /* impossible("bad bag o' tricks") */
+        throw new Error('bagotricks(): impossible() bad bag not ported yet');
+    } else if (bag.spe < 1) {
+        /* if tipping known empty bag, give normal empty container message */
+        await pline((tipping && bag.cknown) ? "It's empty." : nothing_happens_ap); /* pline1 */
+        /* now known to be empty if sufficiently discovered */
+        if (bag.dknown && O.objects[bag.otyp].oc_name_known) {
+            bag.cknown = 1;
+            /* update_inventory(): no perm_invent */
+        }
+    } else {
+        let mtmp;
+        let creatcnt = 1, seecount = 0;
+
+        consume_obj_charge(bag, !tipping);
+
+        if (!rn2(23))
+            creatcnt += rnd(7);
+        do {
+            game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+            try {
+                mtmp = makemon_bw(null, u.ux, u.uy, NO_MM_FLAGS_BW);
+            } finally {
+                game.makemon_want_msg = false;
+            }
+            await makemon_flush_msg();
+            if (mtmp) {
+                ++moncount;
+                if ((canseemon(mtmp) && (M_AP_TYPE_AP(mtmp) === M_AP_NOTHING_AP
+                                         || M_AP_TYPE_AP(mtmp) === M_AP_MONSTER_AP))
+                    || sensemon(mtmp))
+                    ++seecount;
+            }
+        } while (--creatcnt > 0);
+        if (seecount) {
+            if (seencount)
+                seencount.n += seecount;
+            if (bag.dknown) {
+                makeknown(O.BAG_OF_TRICKS);
+                /* update_inventory(): no perm_invent */
+            }
+        } else if (!tipping) {
+            await pline(!moncount ? nothing_happens_ap : nothing_seems_to_happen_lp); /* pline1 */
+        }
+    }
+    return moncount;
 }
 
 // C ref: mkobj.c hornoplenty()

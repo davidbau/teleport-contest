@@ -561,8 +561,14 @@ async function throw_gold(obj) {
 
     if (u.dz) {
         if (u.dz < 0 && !Is_airlevel(u.uz) && !Underwater()
-            && !Is_waterlevel_tg(u.uz))
-            throw new Error('throw_gold(): gold thrown at the ceiling not ported yet');
+            && !Is_waterlevel_tg(u.uz)) {
+            await pline_The(`gold hits the ${ceiling(u.ux, u.uy)}, then falls back on top of your ${
+                body_part(HEAD)}.`);
+            /* some self damage? */
+            if (g.uarmh)
+                await pline(`Fortunately, you are wearing ${
+                    an(helm_simple_name(g.uarmh))}!`);
+        }
         g.bhitpos = { x: u.ux, y: u.uy };
     } else {
         /* consistent with range for normal objects */

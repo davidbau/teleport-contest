@@ -127,6 +127,7 @@ import {
 } from './const.js';
 import { simpleonames } from './iactions.js';
 import { Sleep_resistance, Antimagic, Blind, Hallucination, Deaf, Reflecting } from './youprop.js';
+import { Hallucination as Hallucination_ci } from './youprop.js';
 import { Luck } from './const.js';
 import { breaks as breaks_zb, hero_breaks as hero_breaks_zb } from './dothrow.js';
 import { newsym_force as newsym_force_zb } from './display.js';

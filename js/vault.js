@@ -35,7 +35,7 @@ import { mons, PM_GUARD, PM_CROESUS } from './monsters.js';
 import { GOLD_PIECE, ROCK, BOULDER, TIN_WHISTLE, objects } from './objects.js';
 import { makemon, set_malign, place_monster, sobj_at, m_at, makemon_flush_msg } from './makemon.js';
 import { rloc, mnexto, enexto } from './teleport.js';
-import { mongone, setmangry, m_into_limbo } from './mon.js';
+import { mongone, mongone_async, setmangry, m_into_limbo } from './mon.js';
 import { yelp } from './sounds.js';
 import { deltrap, t_at } from './trap.js';
 import { del_engr_at } from './engrave.js';
@@ -525,7 +525,7 @@ export async function invault() {
             }
             if (!spotted)
                 await pline_The("other presence vanishes.");
-            mongone(guard);
+            await mongone_async(guard);
             return;
         }
         const U_AP_TYPE = (u.umonnum !== u.umonster) ? (g.youmonst.m_ap_type || 0) : 0;
@@ -542,7 +542,7 @@ export async function invault() {
                 /* SetVoice(guard, 0, 80, 0) */
                 await verbalize("I'll be back when you're ready to speak to me!");
             }
-            mongone(guard);
+            await mongone_async(guard);
             return;
         }
 
@@ -578,7 +578,7 @@ export async function invault() {
                     await verbalize(
                          "Oh, yes, of course.  Sorry to have disturbed you.");
                 }
-                mongone(guard);
+                await mongone_async(guard);
             } else {
                 await setmangry(guard, false);
                 if (Deaf()) {

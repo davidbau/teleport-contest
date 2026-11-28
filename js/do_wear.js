@@ -72,7 +72,7 @@ import { You_cant } from './display.js';
 import { doname, cloak_simple_name, suit_simple_name, helm_simple_name,
          gloves_simple_name, boots_simple_name, shield_simple_name,
          shirt_simple_name } from './objnam.js';
-import { the, thesimpleoname } from './iactions.js';
+import { the, thesimpleoname, ansimpleoname } from './iactions.js';
 import { change_luck } from './attrib.js';
 import { nomul } from './hack.js';
 import { encumber_msg } from './pickup.js';
@@ -1405,17 +1405,32 @@ async function accessory_or_armor_on(obj) {
                     }
                 } while (!mask);
             }
-            if (g.uarmg && uprop(GLIB).intrinsic)
-                throw new Error('accessory_or_armor_on(): slippery gloves not ported yet');
-            if (g.uarmg && g.uarmg.cursed)
-                throw new Error('accessory_or_armor_on(): cursed gloves not ported yet');
+            if (g.uarmg && Glib()) {
+                await Your(`${gloves_simple_name(g.uarmg)
+                    } are too slippery to remove, so you cannot put on the ring.`);
+                return ECMD_TIME; /* always uses move */
+            }
+            if (g.uarmg && g.uarmg.cursed) {
+                res = !g.uarmg.bknown;
+                g.uarmg.bknown = 1; /* set_bknown(uarmg, 1) */
+                await You(`cannot remove your ${c_gloves} to put on the ring.`);
+                /* uses move iff we learned gloves are cursed */
+                return res ? ECMD_TIME : ECMD_OK;
+            }
             if (g.uwep) {
                 res = !g.uwep.bknown; /* check this before calling welded() */
-                if (((mask === RIGHT_RING && !u.uhandedness)
-                     || (mask === LEFT_RING && u.uhandedness)
-                     || bimanual(g.uwep)) && welded(g.uwep))
-                    throw new Error('accessory_or_armor_on(): welded weapon hand not ported yet');
-                void res;
+                if (((mask === RIGHT_RING && u.uhandedness === RIGHT_HANDED) /* URIGHTY */
+                     || (mask === LEFT_RING && u.uhandedness === LEFT_HANDED) /* ULEFTY */
+                     || bimanual(g.uwep)) && welded(g.uwep)) {
+                    let hand = body_part(HAND);
+
+                    /* welded will set bknown */
+                    if (bimanual(g.uwep))
+                        hand = makeplural(hand);
+                    await You(`cannot free your weapon ${hand} to put on the ring.`);
+                    /* uses move iff we learned weapon is cursed */
+                    return res ? ECMD_TIME : ECMD_OK;
+                }
             }
         } else if (amulet) {
             if (g.uamul) {
@@ -1423,8 +1438,10 @@ async function accessory_or_armor_on(obj) {
                 return ECMD_OK;
             }
         } else if (eyewear) {
-            if (!has_head(g.youmonst.data))
-                throw new Error('accessory_or_armor_on(): no-head message not ported yet');
+            if (!has_head(g.youmonst.data)) {
+                await You(`have no head to wear ${ansimpleoname(obj)} on.`);
+                return ECMD_OK;
+            }
             if (g.ublindf) {
                 if (g.ublindf.otyp === TOWEL)
                     await Your(`${body_part(FACE)} is already covered by a towel.`);

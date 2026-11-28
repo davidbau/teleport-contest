@@ -91,7 +91,8 @@ import { Upolyd, Role_if, ParanoidRemove } from './const.js';
 import { uprop } from './youprop.js';
 import { Invis as Invis_rg, HSee_invisible as HSee_invisible_rg, HInvis as HInvis_rg,
          BInvis as BInvis_rg, HLevitation as HLevitation_rg,
-         BLevitation as BLevitation_rg } from './youprop.js';
+         BLevitation as BLevitation_rg, See_invisible as See_invisible_rg,
+         Protection_from_shape_changers as Protection_from_shape_changers_rg } from './youprop.js';
 import { set_mimic_blocking as set_mimic_blocking_rg,
          self_invis_message as self_invis_message_rg } from './potion.js';
 import { extremeattr } from './attrib.js';
@@ -1171,6 +1172,48 @@ async function Ring_off_or_gone(obj, gone) {
         await toggle_stealth(obj, ((st ? st.extrinsic : 0) & ~mask), false);
         break;
     }
+    case O.RIN_WARNING:
+        see_monsters();
+        break;
+    case O.RIN_SEE_INVISIBLE:
+        /* Make invisible monsters go away */
+        if (!See_invisible_rg()) {
+            set_mimic_blocking_rg(); /* do special mimic handling */
+            see_monsters();
+        }
+
+        if (Invisible() && !Blind()) {
+            newsym(g.u.ux, g.u.uy);
+            await pline("Suddenly you cannot see yourself.");
+            learnring(obj, true);
+        }
+        break;
+    case O.RIN_INVISIBILITY:
+        if (!Invis_rg() && !BInvis_rg() && !Blind()) {
+            newsym(g.u.ux, g.u.uy);
+            await Your(`body seems to unfade${
+                See_invisible_rg() ? " completely" : ".."}.`);
+            learnring(obj, true);
+        }
+        break;
+    case O.RIN_LEVITATION:
+        if (!((BLevitation_rg() || 0) & FROMOUTSIDE_BO)) {
+            /* (void) */ await float_down_bo(0, 0);
+            if (!Levitation())
+                learnring(obj, true);
+        } else {
+            float_vs_flight(); /* maybe toggle (BFlying & I_SPECIAL) */
+        }
+        break;
+    case O.RIN_GAIN_STRENGTH:
+        adjust_attrib(obj, A_STR_RG, -obj.spe);
+        break;
+    case O.RIN_GAIN_CONSTITUTION:
+        adjust_attrib(obj, A_CON_RG, -obj.spe);
+        break;
+    case O.RIN_ADORNMENT:
+        adjust_attrib(obj, A_CHA, -obj.spe);
+        break;
     case O.RIN_INCREASE_ACCURACY: /* KMH */
         g.u.uhitinc -= obj.spe;
         break;
@@ -1186,8 +1229,13 @@ async function Ring_off_or_gone(obj, gone) {
             find_ac(); /* updates botl */
         break;
     }
-    default:
-        throw new Error('Ring_off_or_gone(): this ring\'s effect is not ported yet');
+    case O.RIN_PROTECTION_FROM_SHAPE_CHAN:
+        /* if you're no longer protected, let the chameleons change
+           shape again; however, might still be protected if wearing
+           2nd ring of this type (or via #wizintrinsic) */
+        if (!Protection_from_shape_changers_rg())
+            throw new Error('Ring_off_or_gone(): restartcham() not ported yet');
+        break;
     }
 }
 

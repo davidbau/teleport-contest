@@ -168,7 +168,7 @@ import { freeinv, useup, useupall, obfree } from './invent.js';
 import { potionhit } from './potion.js';
 import { POTHIT_HERO_BASH, POTHIT_HERO_THROW, CXN_PFX_THE, CXN_ARTICLE,
          NEUTRAL, FACE, EXPL_FIERY, ismnum } from './const.js';
-import { breaktest } from './dothrow.js';
+import { breaktest, release_camera_demon } from './dothrow.js';
 import { ysimple_name } from './iactions.js';
 import { change_luck } from './attrib.js';
 import { EXPENSIVE_CAMERA, EGG, CREAM_PIE, BLINDING_VENOM, ACID_VENOM, ROCK,
@@ -3939,7 +3939,13 @@ async function hmon_hitmon_misc_obj(hmd, mon, obj) /* obj is not NULL */ {
         hmd.dmg = 1;
         break;
     case EXPENSIVE_CAMERA:
-        throw new Error('hmon_hitmon_misc_obj(): release_camera_demon() not ported yet');
+        await You(`succeed in destroying ${ysimple_name(obj)}.  Congratulations!`);
+        await release_camera_demon(obj, game.u.ux, game.u.uy);
+        useup(obj);
+        hmd.doreturn = true;
+        hmd.retval = true;
+        return;
+        /*return TRUE;*/
     case CORPSE: /* fixed by polder@cs.vu.nl */
         if (touch_petrifies(mons[obj.corpsenm])) {
             hmd.dmg = 1;

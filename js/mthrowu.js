@@ -1494,7 +1494,7 @@ export async function hit_bars(
 
 // C ref: dothrow.c harmless_missile()
 /* Will 'obj' cause damage if it falls on hero's head when thrown upward? */
-function harmless_missile(obj) {
+export function harmless_missile(obj) {
     const otyp = obj.otyp;
 
     /* this list is fairly arbitrary */

@@ -1,5 +1,5 @@
 {
- "when": "2026-11-28T19:55:56.950Z",
+ "when": "2026-11-28T22:24:06.769Z",
  "results": [
   {
    "session": "seed0002-healer-reflection-drummer.session.json",
@@ -502,9 +502,9 @@
    "totalScreens": 230,
    "valuePrefix": 3018,
    "rulePrefix": 3018,
-   "screens": 221,
-   "honestScreens": 221,
-   "firstScreenMiss": 158,
+   "screens": 230,
+   "honestScreens": 230,
+   "firstScreenMiss": null,
    "first": null,
    "error": null
   },
@@ -579,8 +579,8 @@
   "rule": 792838,
   "value": 792838,
   "rolls": 792838,
-  "honestScreens": 11396,
-  "screens": 11396,
+  "honestScreens": 11405,
+  "screens": 11405,
   "totalScreens": 11405
  },
  "todo": [],

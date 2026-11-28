@@ -1,5 +1,5 @@
 {
- "when": "2026-11-28T19:55:33.311Z",
+ "when": "2026-11-28T22:24:56.658Z",
  "results": [
   {
    "session": "dev81000-healer-reflection-drummer.session.json",
@@ -502,8 +502,8 @@
    "totalScreens": 230,
    "valuePrefix": 3320,
    "rulePrefix": 3320,
-   "screens": 221,
-   "honestScreens": 221,
+   "screens": 229,
+   "honestScreens": 229,
    "firstScreenMiss": 158,
    "first": null,
    "error": null
@@ -595,8 +595,8 @@
   "rule": 441437,
   "value": 441437,
   "rolls": 504996,
-  "honestScreens": 7553,
-  "screens": 7560,
+  "honestScreens": 7561,
+  "screens": 7568,
   "totalScreens": 8438
  },
  "todo": [

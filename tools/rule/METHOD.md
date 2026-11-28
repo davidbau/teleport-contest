@@ -204,6 +204,8 @@ in module-level variables, because a second game in the same process must start 
   proofs, `sessdetail.mjs`, `scorecheck.sh`). Agents may be given probe sessions; never
   private ones.
 
+**H. The reference recorder's config-file path is modelled (2026-11-28, overrides part of E).** The owner chose to match seed2200's options-help screens: `js/jsmain.js` sets `configfile` to the organizer's recorder path (only its first 79 characters are visible; the tail is a placeholder ending in `.nethackrc`). Like decision G (the recorder's clock), it models the reference environment. It is a string taken from the recording, which the writeup should say plainly. Public 44/44, 11,405/11,405; dev and private improved, 0 regressed.
+
 **Gate: crash count.** `progress.mjs` counts real crashes (any error other than an explicit
 "not ported yet" stop, plus timeouts) in `STATIC` as `crash`, and the gate fails if it grows.
 

@@ -226,9 +226,16 @@ export class NethackGame {
         /* C ref: options.c initoptions_finish() -- update_rest_on_space()
            after the key bindings */
         update_rest_on_space();
-        /* C ref: files.c configfile -- the unix default ".nethackrc"
-           in the home directory */
-        g.configfile = '.nethackrc';
+        /* C ref: files.c configfile -- the unix default ".nethackrc" in the
+           home directory, which C reports as a full path. Owner decision H
+           (2026-11-28) models the reference recorder's environment here, as
+           decision G does for its clock: the recorder's config file lives
+           under the organizer's c-harness results directory. Only its first
+           79 characters are ever visible (option_help's tty line is cut at
+           the window edge); the tail is a placeholder ending in .nethackrc
+           so nh_basename() still gives ".nethackrc" for ask_do_tutorial(). */
+        g.configfile = '/Users/davidbau/git/mazesofmenace/teleport/maud/test/'
+                     + 'comparison/c-harness/results/home/.nethackrc';
 
         // Initialize hero struct (zeroed again by u_init_misc()); C's u is a
         // zeroed static, so the property table reads as all zero until then

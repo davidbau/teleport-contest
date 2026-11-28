@@ -2,7 +2,7 @@
 // C ref: explode.c
 //
 // Ported: explode(), scatter() (fracturing boulders/statues isn't ported
-// yet; splatter_burning_oil()/explode_oil() aren't ported yet), explosionmask(), engulfer_explosion_msg(),
+// yet), splatter_burning_oil(), explode_oil(), explosionmask(), engulfer_explosion_msg(),
 // adtyp_to_expltype(), mon_explodes().
 
 import { STATUE_TRAP } from './const.js';
@@ -80,6 +80,9 @@ import { SHOPBASE, LARGEST_INT, MAY_FRACTURE, MAY_DESTROY, MAY_HITMON,
          MAY_HITYOU, VIS_EFFECTS, N_DIRS, xdir, ydir, ZAP_POS, IS_SINK,
          STONE } from './const.js';
 import { BOULDER, STATUE, GLASS, EGG, GOLD_PIECE } from './objects.js';
+import { end_burn } from './timeout.js';
+import { LOST_EXPLODING } from './const.js';
+import { impossible } from './hack.js';
 
 /* C ref: mondata.h sticks() */
 /* C ref: monst.h monstseesu_ad(), monstunseesu_ad() */
@@ -938,6 +941,29 @@ export async function scatter(sx, sy, /* location of objects to scatter */
     if (lostgoods) /* implies shop_origin and therefore shkp valid */
         await credit_report(shkp, 1, false);
     return total;
+}
+
+// C ref: explode.c splatter_burning_oil()
+/* Detonate a lit potion of oil */
+export async function splatter_burning_oil(x, y, diluted_oil) {
+    const dmg = d(diluted_oil ? 3 : 4, 4);
+
+    /* ZT_SPELL(ZT_FIRE) = ZT_SPELL(AD_FIRE-1) = 10+(2-1) = 11 */
+    const ZT_SPELL_O_FIRE = 11; /* value kludge, see zap.c */
+    await explode(x, y, ZT_SPELL_O_FIRE, dmg, BURNING_OIL, EXPL_FIERY);
+}
+
+// C ref: explode.c explode_oil()
+/* lit potion of oil is exploding; extinguish it as a light source before
+   possibly killing the hero and attempting to save bones */
+export async function explode_oil(obj, x, y) {
+    const diluted_oil = !!obj.odiluted;
+
+    if (!obj.lamplit)
+        impossible("exploding unlit oil");
+    end_burn(obj, true);
+    obj.how_lost = LOST_EXPLODING;
+    await splatter_burning_oil(x, y, diluted_oil);
 }
 
 // C ref: explode.c adtyp_to_expltype()

@@ -24,7 +24,7 @@ import { recalc_block_point } from './vision.js';
 import { exercise } from './attrib.js';
 import { map_background, map_object, map_trap } from './display.js';
 import { sobj_at } from './makemon.js';
-import { STONE, W_NONDIGGABLE, W_NONPASSWALL } from './const.js';
+import { STONE, W_NONDIGGABLE, W_NONPASSWALL, Has_contents } from './const.js';
 import { BOULDER, SchroedingersBox, Is_box } from './objects.js';
 import { m_at } from './makemon.js';
 import {
@@ -584,9 +584,6 @@ export function premap_detect() {
     }
 }
 
-/* C ref: obj.h Has_contents(), SchroedingersBox() */
-function Has_contents(o) { return !!o.cobj; }
-
 // C ref: detect.c o_in()
 /* Recursively search obj for an object in class oclass and return 1st found */
 export function o_in(obj, oclass) {
@@ -602,7 +599,7 @@ export function o_in(obj, oclass) {
      * would resolve the cat/corpse situation and convert to ordinary box.
      */
     if (Has_contents(obj) && !SchroedingersBox(obj)) {
-        for (otmp = obj.cobj; otmp; otmp = otmp.nobj)
+        for (otmp of obj.cobj) /* C walks the cobj chain; JS keeps it as an array */
             if (otmp.oclass === oclass)
                 return otmp;
             else if (Has_contents(otmp) && (temp = o_in(otmp, oclass)) != null)
@@ -622,7 +619,7 @@ export function o_material(obj, material) {
         return obj;
 
     if (Has_contents(obj)) {
-        for (otmp = obj.cobj; otmp; otmp = otmp.nobj)
+        for (otmp of obj.cobj) /* C walks the cobj chain; JS keeps it as an array */
             if (objects_dt[otmp.otyp].oc_material === material)
                 return otmp;
             else if (Has_contents(otmp)
@@ -636,7 +633,7 @@ export function o_material(obj, material) {
 function observe_recursively(obj) {
     observe_object_dt(obj, Hallucination_dt());
     if (Has_contents(obj)) {
-        for (let otmp = obj.cobj; otmp; otmp = otmp.nobj)
+        for (const otmp of obj.cobj) /* C walks the cobj chain */
             observe_recursively(otmp);
     }
 }

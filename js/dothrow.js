@@ -15,7 +15,7 @@ import { in_rooms } from './hack.js';
 import { SHOPBASE, Has_contents } from './const.js';
 import { Shk_Your } from './shk.js';
 import { container_impact_dmg } from './dokick.js';
-import { explode } from './explode.js';
+import { explode, explode_oil } from './explode.js';
 import { d } from './rng.js';
 import { EXPL_FIERY, NO_TRAP_FLAGS } from './const.js';
 import { hits_bars } from './mthrowu.js';
@@ -1511,7 +1511,7 @@ export async function breakobj(
     case POT_WATER: /* really, all potions */
         obj.in_use = 1; /* in case it's fatal */
         if (obj.otyp === POT_OIL && obj.lamplit) {
-            throw new Error('breakobj(): explode_oil() not ported yet');
+            await explode_oil(obj, x, y);
         } else if (dist2(x, y, u.ux, u.uy) <= 2) { /* next2u(x, y) */
             const ptr = game.youmonst.data;
             const breathless = (ptr.mflags1 & M1_BREATHLESS) !== 0;

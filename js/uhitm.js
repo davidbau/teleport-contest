@@ -3032,6 +3032,19 @@ function is_longworm(ptr) {
     return ptr === mons[PM_LONG_WORM] || ptr === mons[PM_LONG_WORM_TAIL];
 }
 
+// C ref: uhitm.c force_attack()
+/* force a hostile or peaceful monster to be attacked, maybe a pet too */
+export async function force_attack(mtmp, pets_too) {
+    let attacked, save_Forcefight;
+
+    save_Forcefight = game.context.forcefight;
+    /* always set forcefight On for hostiles and peacefuls, maybe for pets */
+    if (pets_too || !mtmp.mtame)
+        game.context.forcefight = true;
+    attacked = await do_attack(mtmp);
+    game.context.forcefight = save_Forcefight;
+    return attacked;
+}
 
 // C ref: uhitm.c do_attack()
 /* try to attack; return False if monster evaded;

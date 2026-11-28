@@ -314,6 +314,20 @@ import { Yobjnam2 } from './objnam.js';
 import { y_monnam } from './do_name.js';
 import { change_luck } from './attrib.js';
 import { mintrap, Trap_Killed_Mon } from './trap.js';
+import { MON_WEP } from './worn.js';
+import { cxname } from './objnam.js';
+import { bimanual } from './objects.js';
+import { mwelded, possibly_unwield, setmnotwielded } from './weapon.js';
+import { place_object } from './mkobj.js';
+import { stackobj } from './invent.js';
+import { obj_no_longer_held } from './do.js';
+import { stumble_onto_mimic, force_attack } from './uhitm.js';
+import { wakeup } from './mon.js';
+import { Amonnam } from './do_name.js';
+import { instapetrify } from './trap.js';
+import { touch_petrifies, poly_when_stoned } from './mondata.js';
+import { polymon } from './polyself.js';
+import { Stone_resistance, Protection_from_shape_changers } from './youprop.js';
 
 // C ref: apply.c its_dead() -- the stethoscope applied to a corpse or
 // statue at <rx,ry>; returns TRUE if it gave a message
@@ -2865,7 +2879,119 @@ export async function use_whip(obj) {
         throw new Error('use_whip(): whipping out of a pit not ported yet');
     } else if (mtmp) {
         /* whipattack: */
-        throw new Error('use_whip(): whipping a monster not ported yet');
+        otmp = null; /* if monster is unseen, can't attempt to disarm it */
+        if (!canspotmon(mtmp)) {
+            let spotitnow;
+
+            mtmp.mundetected = 0; /* bring non-mimic hider out of hiding */
+            /* check visibility again after mundetected=0 in case being
+               brought out of hiding has exposed it (might not if hero is
+               blind or formerly hidden monster is also invisible) */
+            spotitnow = canspotmon(mtmp);
+            if (spotitnow
+                || !glyph_is_invisible_ls(g.level.at(rx, ry).remembered_glyph)) {
+                await pline(`${!spotitnow ? "A monster" : Amonnam(mtmp)} is there that you ${
+                    !Blind() ? "couldn't see" : "hadn't noticed"}.`);
+                if (!spotitnow)
+                    map_invisible(rx, ry);
+                else
+                    newsym(rx, ry);
+            }
+        } else {
+            /* monster is known so if it is wielding something, try to
+               disarm it rather than make a direct attack */
+            otmp = MON_WEP(mtmp);
+        }
+
+        if (otmp) {
+            let onambuf;
+            let mon_hand;
+            let gotit = !!(proficient && (!Fumbling || !rn2(10)));
+
+            onambuf = cxname(otmp);
+            if (gotit) {
+                mon_hand = mbodypart_cam(mtmp, HAND);
+                if (bimanual(otmp))
+                    mon_hand = makeplural_ap(mon_hand);
+            } else
+                mon_hand = null; /* lint suppression */
+
+            await You(`wrap your bullwhip around ${yname_lp(otmp)}.`);
+            if (gotit && mwelded(otmp)) {
+                await pline(`${(otmp.quan === 1) ? "It is" : "They are"} welded to ${
+                    mhis(mtmp)} ${mon_hand}${!otmp.bknown ? '!' : '.'}`);
+                otmp.bknown = 1; /* set_bknown(otmp, 1): not in invent */
+                gotit = false; /* can't pull it free */
+            }
+            if (gotit) {
+                obj_extract_self(otmp);
+                await possibly_unwield(mtmp, false);
+                setmnotwielded(mtmp, otmp);
+
+                switch (rn2(proficient + 1)) {
+                case 2:
+                    /* to floor near you */
+                    await You(`yank ${yname_lp(otmp)} to the ${
+                        surface(u.ux, u.uy)}!`);
+                    place_object(otmp, u.ux, u.uy);
+                    stackobj(otmp);
+                    break;
+                case 3:
+                    /* [#if 0 "right to you" thitu() variant omitted, as in C] */
+                    /* right into your inventory */
+                    await You(`snatch ${yname_lp(otmp)}!`);
+                    if (otmp.otyp === O.CORPSE
+                        && touch_petrifies(mons[otmp.corpsenm]) && !g.uarmg
+                        && !Stone_resistance()
+                        && !(poly_when_stoned(g.youmonst.data)
+                             && (await polymon(MM_bl.PM_STONE_GOLEM)))) {
+                        let kbuf;
+
+                        kbuf = (otmp.quan === 1) ? an(onambuf) : onambuf;
+                        await pline(`Snatching ${kbuf} is a fatal mistake.`);
+                        /* corpse probably has a rot timer but is now
+                           OBJ_FREE; end of game cleanup will panic if
+                           it isn't part of current level; plus it would
+                           be missing from bones, so put it on the floor */
+                        place_object(otmp, u.ux, u.uy); /* but don't stack */
+
+                        await instapetrify(kbuf);
+                        /* life-saved; free the corpse again */
+                        obj_extract_self(otmp);
+                    }
+                    await hold_another_object(otmp, "You drop %s!",
+                                              doname(otmp), null);
+                    break;
+                default:
+                    /* to floor beneath mon */
+                    await You(`yank ${the_ap(onambuf)} from ${
+                        s_suffix(mon_nam_cam(mtmp))} ${mon_hand}!`);
+                    obj_no_longer_held(otmp);
+                    place_object(otmp, mtmp.mx, mtmp.my);
+                    stackobj(otmp);
+                    break;
+                }
+            } else {
+                await pline(msg_slipsfree);
+            }
+        } else { /* mtmp isn't wielding a weapon; attack it */
+            let do_snap = true;
+
+            if (M_AP_TYPE_AP(mtmp) && !Protection_from_shape_changers()
+                && !sensemon(mtmp)) {
+                await stumble_onto_mimic(mtmp);
+                do_snap = false;
+            } else {
+                await You(`flick your bullwhip towards ${mon_nam_cam(mtmp)}.`);
+            }
+            if (proficient && (await force_attack(mtmp, false)))
+                return ECMD_TIME;
+            if (do_snap)
+                await pline(msg_snap);
+        }
+        /* regardless of mtmp's weapon or hero's proficiency */
+        await wakeup(mtmp, true);
+
     } else if (Is_airlevel(u.uz) || Is_waterlevel(u.uz)) {
         /* it must be air -- water checked above */
         await You("snap your whip through thin air.");
@@ -2873,8 +2999,6 @@ export async function use_whip(obj) {
     } else {
         await pline(msg_snap);
     }
-    void msg_slipsfree;
-    void otmp;
     return ECMD_TIME;
 }
 

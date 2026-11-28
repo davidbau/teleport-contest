@@ -117,6 +117,11 @@ import { g_at } from './vault.js';
 import { Wwalking, Flying } from './youprop.js';
 import { is_clinger } from './mondata.js';
 import { still_chewing } from './hack.js';
+import { HStun } from './youprop.js';
+import { welded } from './wield.js';
+import { W_RING } from './const.js';
+import { remove_worn_item } from './steal.js';
+import { stackobj } from './invent.js';
 import { SELL_NORMAL, SELL_DONTSELL } from './const.js';
 import { touch_artifact, retouch_equipment,
          retouch_object } from './artifact.js';
@@ -2724,8 +2729,39 @@ export async function doeat() {
     }
     if (objects[otmp.otyp].oc_material >= IRON
         && objects[otmp.otyp].oc_material <= MITHRIL /* is_metallic() */
-        && u.umonnum === M.PM_RUST_MONSTER && otmp.oerodeproof)
-        throw new Error('doeat(): rust monster eating rustproofed metal not ported yet');
+        && u.umonnum === M.PM_RUST_MONSTER && otmp.oerodeproof) {
+        otmp.rknown = 1;
+        if (otmp.quan > 1) {
+            if (!carried(otmp))
+                /* (void) */ splitobj(otmp, otmp.quan - 1);
+            else
+                otmp = splitobj(otmp, 1);
+        }
+        await pline(`Ulch - that ${xname(otmp)} was rustproofed!`);
+        /* The regurgitated object's rustproofing is gone now */
+        otmp.oerodeproof = 0;
+        await make_stunned((HStun() & TIMEOUT) + rn2(10), true);
+        /*
+         * We don't expect rust monsters to be wielding welded weapons
+         * or wearing cursed rings which were rustproofed, but guard
+         * against the possibility just in case.
+         */
+        if (welded(otmp) || (otmp.cursed && (otmp.owornmask & W_RING))) {
+            otmp.bknown = 1; /* set_bknown(otmp, 1): for ring; welded() does this for weapon */
+            await You(`spit out ${the(xname(otmp))}.`);
+        } else {
+            await You(`spit ${the(xname(otmp))} out onto the ${surface(u.ux, u.uy)}.`);
+            if (carried(otmp)) {
+                /* no need to check for leash in use; it's not metallic */
+                if (otmp.owornmask)
+                    await remove_worn_item(otmp, false);
+                freeinv(otmp);
+                await dropy(otmp);
+            }
+            stackobj(otmp);
+        }
+        return ECMD_TIME;
+    }
     /* KMH -- Slow digestion is... indigestible */
     if (otmp.otyp === RIN_SLOW_DIGESTION)
         throw new Error('doeat(): eating a ring of slow digestion not ported yet');

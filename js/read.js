@@ -161,6 +161,10 @@ import { LOW_PM, NUMMONS, MS_LEADER, MS_NEMESIS,
 import { quest_info } from './questpgr.js';
 import { urgent_pline } from './display.js';
 import { def_monsyms } from './drawing.js';
+// C ref: read.c do_genocide() -- local aliases used by the do_genocide() port
+import { QBUFSZ as QBUFSZ_RD, G_EXTINCT as G_EXTINCT_RD, G_GENOD as G_GENOD_RD, GENOCIDED as GENOCIDED_RD, KILLED_BY as KILLED_BY_RD, POLYMORPH as POLYMORPH_RD, Upolyd as Upolyd_rd } from './const.js';
+import { G_GENO as G_GENO_RD, G_NOCORPSE as G_NOCORPSE_RD } from './monsters.js';
+import { is_demon as is_demon_rd, is_human as is_human_rd, monsndx as monsndx_rd } from './mondata.js';
 
 /* C ref: color.h NH_* color names */
 const NH_BLACK = "black", NH_AMBER = "amber", NH_GOLDEN = "golden",

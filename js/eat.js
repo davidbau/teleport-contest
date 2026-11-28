@@ -114,6 +114,8 @@ import { BEAR_TRAP, TT_BEARTRAP, IRONBARS, W_NONDIGGABLE, u_at } from './const.j
 import { digging_ctx } from './dig.js';
 import { on_level } from './dungeon.js';
 import { g_at } from './vault.js';
+import { Wwalking, Flying } from './youprop.js';
+import { is_clinger } from './mondata.js';
 import { SELL_NORMAL, SELL_DONTSELL } from './const.js';
 import { touch_artifact, retouch_equipment,
          retouch_object } from './artifact.js';
@@ -2544,9 +2546,10 @@ async function floorfood(verb, corpsecheck) {
        same when 'm' prefix is used--for #eat, it means "skip floor food" */
     const ux = game.u.ux, uy = game.u.uy;
     let skipfloor = !!(game.iflags?.menu_requested
-                       || !can_reach_floor(true) || (feeding && game.u.usteed));
-    if (!skipfloor && (is_pool(ux, uy) || is_lava(ux, uy)))
-        throw new Error('floorfood(): eating over water/lava not ported yet');
+                       || !can_reach_floor(true) || (feeding && game.u.usteed)
+                       || ((is_pool(ux, uy) || is_lava(ux, uy)) /* is_pool_or_lava() */
+                           && (Wwalking() || is_clinger(uptr)
+                               || (Flying() && !Breathless()))));
     if (!skipfloor) {
         if (feeding && metallivorous(uptr)) {
             let gold;

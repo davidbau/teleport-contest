@@ -68,6 +68,8 @@ import { begin_burn, end_burn } from './timeout.js';
 import { vision_recalc } from './vision.js';
 import { arti_light_description } from './light.js';
 import { Yname2, otense } from './objnam.js';
+import { simpleonames } from './iactions.js';
+import { hcolor } from './do_name.js';
 import { discover_object } from './o_init.js';
 
 /* print each message a worn.c generator yields, in order; a yielded
@@ -808,7 +810,8 @@ function* m_dowear_type(
             }
             yield { pline_mon: mon, msg: `${Monnam(mon)}${buf} puts on ${newarm}.` };
             if (autocurse)
-                throw new Error('m_dowear_type(): autocurse glow message not ported yet');
+                yield `${s_suffix(Monnam(mon))} ${simpleonames(best)} ${
+                    otense(best, "glow")} ${hcolor("black" /* NH_BLACK */)} for a moment.`;
         } /* can see it */
         m_delay += objects[best.otyp].oc_delay;
         mon.mfrozen = m_delay;

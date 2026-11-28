@@ -328,6 +328,10 @@ import { instapetrify } from './trap.js';
 import { touch_petrifies, poly_when_stoned } from './mondata.js';
 import { polymon } from './polyself.js';
 import { Stone_resistance, Protection_from_shape_changers } from './youprop.js';
+import { is_flyer, is_floater } from './mondata.js';
+import { Flying, Wwalking } from './youprop.js';
+import { is_pool } from './makemon.js';
+import { set_msg_xy } from './display.js';
 
 // C ref: apply.c its_dead() -- the stethoscope applied to a corpse or
 // statue at <rx,ry>; returns TRUE if it gave a message
@@ -2035,6 +2039,64 @@ export async function snuff_lit(obj) {
             return true;
     }
     return false;
+}
+
+// C ref: apply.c splash_lit()
+/* called when lit object is hit by water */
+export async function splash_lit(obj) {
+    const u = game.u;
+    let result, dunk = false;
+
+    /* lantern won't be extinguished by a rust trap or rust monster attack
+       but will be if submerged or placed into a container or swallowed by
+       a monster (for mobile light source handling, not because it ought
+       to stop being lit in all those situations...) */
+    if (obj.lamplit && obj.otyp === BRASS_LANTERN) {
+        let mtmp;
+        let useeit = false, uhearit = false, snuff = true;
+
+        if (obj.where === 'OBJ_INVENT') {
+            useeit = !Blind();
+            uhearit = !Deaf();
+            /* underwater light sources aren't allowed but if hero
+               is just entering water, Underwater won't be set yet */
+            dunk = (is_pool(u.ux, u.uy)
+                    && ((!Levitation() && !Flying() && !Wwalking())
+                        || Is_waterlevel(u.uz)));
+            snuff = false;
+        } else if (obj.where === 'OBJ_MINVENT'
+                   /* don't assume that lit lantern has been swallowed;
+                      a nymph might have stolen it or picked it up */
+                   && ((mtmp = obj.ocarry), humanoid(mtmp.data))) {
+            const loc = get_obj_location(obj, 0);
+            const [x, y] = loc || [0, 0];
+
+            useeit = !!loc && cansee(x, y);
+            uhearit = couldsee(x, y) && distu(x, y) < 5 * 5;
+            dunk = (is_pool(mtmp.mx, mtmp.my)
+                    && ((!is_flyer(mtmp.data) && !is_floater(mtmp.data))
+                        || Is_waterlevel(u.uz)));
+            snuff = false;
+            if (useeit)
+                set_msg_xy(x, y);
+        }
+
+        if (useeit || uhearit)
+            await pline(`${Yname2(obj)} ${uhearit ? "crackles" : ""}${
+                (uhearit && useeit) ? " and " : ""}${
+                useeit ? "flickers" : ""}.`);
+        if (!dunk && !snuff)
+            return false;
+    }
+
+    result = await snuff_lit(obj);
+
+    /* this is simpler when we wait until after lantern has been snuffed */
+    if (dunk) {
+        /* drain some of the battery but don't short it out entirely */
+        obj.age -= (obj.age > 200) ? 100 : Math.trunc(obj.age / 2);
+    }
+    return result;
 }
 
 // C ref: apply.c use_lamp()

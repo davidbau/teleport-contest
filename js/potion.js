@@ -150,6 +150,7 @@ import { ceiling as ceiling_po } from './dungeon.js';
 import { In_W_tower } from './dungeon.js';
 import { hard_helmet as hard_helmet_po } from './do_wear.js';
 import { spoteffects as spoteffects_po } from './hack.js';
+import { cloneu } from './mhitu.js';
 
 /* C ref: mondata.c defended() for &youmonst -- worn Grayswandir and the
    like aren't modeled here: only the polymorphed form's own defenses */
@@ -2140,7 +2141,19 @@ export async function split_mon(
                                                    : s_suffix(mon_nam(mtmp))} heat`;
 
     if (mon === game.youmonst) {
-        throw new Error('split_mon(): cloneu() not ported yet');
+        const u = game.u;
+        if (u.mh > u.mhmax) /* sanity precaution */
+            u.mh = u.mhmax;
+        mtmp2 = (u.mh > 1) ? cloneu() : null;
+        if (mtmp2) {
+            /* mtmp2 has been created with mhpmax = u.mhmax, mhp = u.mh / 2,
+               and u.mh -= mtmp2->mhp; these reductions for both max hp
+               can't make either of them exceed corresponding current hp */
+            mtmp2.mhpmax = Math.trunc(u.mhmax / 2);
+            u.mhmax -= mtmp2.mhpmax;
+            game.disp_botl = true;
+            await You(`multiply${reason}!`);
+        }
     } else {
         if (mon.mhp > mon.mhpmax) /* sanity precaution */
             mon.mhp = mon.mhpmax;

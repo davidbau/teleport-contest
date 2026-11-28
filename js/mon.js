@@ -27,7 +27,7 @@ import * as MM from './monsters.js';
 import { SPECIAL_PM, NUMMONS } from './monsters.js';
 import { pick_nasty } from './wizard.js';
 import { tt_doppel } from './topten.js';
-import { were_change } from './were.js';
+import { were_change, new_were } from './were.js';
 import {
     MSLOW, MFAST, NORMAL_SPEED, LOW_PM, I_SPECIAL, CONFLICT, INVIS,
     DISPLACED, COLNO, ROWNO, IS_OBSTRUCTED, IS_TREE, IS_WATERWALL, IS_DOOR,
@@ -171,7 +171,7 @@ import { mpickobj } from './steal.js';
 import { surface } from './iactions.js';
 import { sengr_at } from './makemon.js';
 import { del_engr_at } from './engrave.js';
-import { m_canseeu } from './monmove.js';
+import { m_canseeu, mon_offmap } from './monmove.js';
 import { fightm } from './mhitm.js';
 import { BOLT_LIM as BOLT_LIM_mn } from './const.js';
 import { in_rooms, spoteffects } from './hack.js';
@@ -2695,6 +2695,79 @@ export function newcham_sync(mtmp, mdat, ncflags) {
         throw new Error(`newcham(): message from a synchronous caller not ported yet: ${r.value}`);
     }
     return r.value;
+}
+
+// C ref: mon.c normal_shape()
+/* [taken out of rescham() in order to be shared by restore_cham()] */
+export async function normal_shape(mon) {
+    const mcham = mon.cham ?? NON_PM;
+
+    if (ismnum(mcham)) {
+        const mcan = mon.mcan;
+
+        await newcham(mon, mons[mcham], NC_SHOW_MSG);
+        mon.cham = NON_PM;
+        /* newcham() may uncancel a polymorphing monster; override that */
+        if (mcan)
+            mon.mcan = 1;
+        newsym(mon.mx, mon.my);
+    }
+    if (is_were(mon.data) && mon.data.mlet !== MM.S_HUMAN) {
+        await new_were(mon);
+    }
+    if (M_AP_TYPE(mon) !== M_AP_NOTHING) {
+        /* this used to include a cansee() check but Protection_from_
+           _shape_changers shouldn't be trumped by being unseen */
+        if (!mon.meating) {
+            /* make revealed mimic fall asleep in lieu of shape change */
+            if (M_AP_TYPE(mon) !== M_AP_MONSTER)
+                mon.msleeping = 1;
+            seemimic(mon);
+        } else {
+            /* quickmimic: pet is midst of eating a mimic corpse;
+               this terminates the meal early */
+            finish_meating(mon);
+        }
+    }
+}
+
+// C ref: mon.c rescham()
+/* force all chameleons and mimics to become themselves and werecreatures
+   to revert to human form; called when Protection_from_shape_changers gets
+   activated via wearing or eating ring or via #wizintrinsic */
+export async function rescham() {
+    /* iter_mons(normal_shape) */
+    let mtmp2;
+    for (let mtmp = game.fmon; mtmp; mtmp = mtmp2) {
+        mtmp2 = mtmp.nmon;
+        if (DEADMONSTER(mtmp) || mon_offmap(mtmp))
+            continue;
+        await normal_shape(mtmp);
+    }
+}
+
+// C ref: mon.c m_restartcham()
+function m_restartcham(mtmp) {
+    if (!mtmp.mcan)
+        mtmp.cham = pm_to_cham(monsndx(mtmp.data));
+    if (mtmp.data.mlet === MM.S_MIMIC && mtmp.msleeping) {
+        set_mimic_sym(mtmp);
+        newsym(mtmp.mx, mtmp.my);
+    }
+}
+
+// C ref: mon.c restartcham()
+/* let chameleons change and mimics hide again; called when taking off
+   ring of protection from shape changers */
+export function restartcham() {
+    /* iter_mons(m_restartcham) */
+    let mtmp2;
+    for (let mtmp = game.fmon; mtmp; mtmp = mtmp2) {
+        mtmp2 = mtmp.nmon;
+        if (DEADMONSTER(mtmp) || mon_offmap(mtmp))
+            continue;
+        m_restartcham(mtmp);
+    }
 }
 /* the body of newcham(); yields the messages it gives.  The generator is
    named newcham (an object-literal method, taken out as newcham_g) so that

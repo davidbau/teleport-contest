@@ -58,6 +58,7 @@ import { print_dungeon } from './dungeon.js';
 import { setuqwep } from './wield.js';
 import { Fumbling } from './youprop.js';
 import { u_safe_from_fatal_corpse, st_all } from './pickup.js';
+import { rescham } from './mon.js';
 
 // C ref: wizcmds.c wiz_level_change() -- #levelchange
 export async function wiz_level_change() {
@@ -476,7 +477,7 @@ export async function wiz_intrinsic() {
             if (p.v === LEVITATION || p.v === FLYING)
                 float_vs_flight();
             else if (p.v === PROT_FROM_SHAPE_CHANGERS)
-                throw new Error('wiz_intrinsic(): rescham() not ported yet');
+                await rescham();
             if (p.v === WWALKING || p.v === LEVITATION || p.v === FLYING) {
                 if (u.uinwater)
                     await pooleffects(false);

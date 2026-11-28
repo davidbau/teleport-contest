@@ -113,7 +113,7 @@ import { SCROLL_CLASS, FOOD_CLASS, GLOB_OF_GREEN_SLIME, SCR_FIRE, SPE_FIREBALL,
          WAX_CANDLE } from './objects.js';
 import { nomul } from './hack.js';
 import { stop_occupation } from './allmain.js';
-import { wakeup, monkilled, killed, shieldeff_mon } from './mon.js';
+import { wakeup, monkilled, killed, shieldeff_mon, normal_shape } from './mon.js';
 import { AD_RBRE } from './monsters.js';
 import { STONE, LAVAWALL, IRONBARS, FOUNTAIN, ICE, STRAT_WAITMASK, WEB,
          IS_ROOM, IS_WALL, In_mines, Is_airlevel, ZAP_POS, SDOOR } from './const.js';
@@ -5470,7 +5470,20 @@ export async function cancel_monst(mdef, obj, youattack, allow_cancel_kill, self
     } else {
         mdef.mcan = 1;
         /* force shapeshifter into its base form or mimic to unhide */
-        throw new Error('cancel_monst(): normal_shape() not ported yet');
+        await normal_shape(mdef);
+
+        if (mdef.data === mons[M.PM_CLAY_GOLEM]) {
+            if (canseemon(mdef))
+                await pline(writing_vanishes(s_suffix(mon_nam(mdef))));
+            /* !allow_cancel_kill is for Magicbane, where clay golem
+               will be killed somewhere back up the call/return chain... */
+            if (allow_cancel_kill) {
+                if (youattack)
+                    await killed(mdef);
+                else
+                    await monkilled(mdef, "", M.AD_SPEL);
+            }
+        }
     }
     return true;
 }

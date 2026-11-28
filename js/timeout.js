@@ -38,7 +38,7 @@ import { Shk_Your as Shk_Your_to } from './shk.js';
 import { weight as weight_to, obj_extract_self as obj_extract_self_to } from './mkobj.js';
 import { m_at as m_at_to } from './makemon.js';
 import { obfree as obfree_to, useupall as useupall_to } from './invent.js';
-import { maybe_unhide_at as maybe_unhide_at_to } from './mon.js';
+import { maybe_unhide_at as maybe_unhide_at_to, restartcham } from './mon.js';
 import { LS_OBJECT, CONTAINED_TOO, BURIED_TOO } from './const.js';
 import { MAGIC_LAMP as O_MAGIC_LAMP, POT_OIL as O_POT_OIL, BRASS_LANTERN as O_BRASS_LANTERN,
          OIL_LAMP as O_OIL_LAMP, CANDELABRUM_OF_INVOCATION as O_CANDELABRUM_OF_INVOCATION,
@@ -61,7 +61,7 @@ import { set_itimeout, make_confused, make_stunned, make_blinded, make_deaf,
          make_hallucinated, make_glib, set_mimic_blocking } from './potion.js';
 import {
     Fire_resistance, Stunned, Confusion, Blind, Halluc_resistance, Hallucination, Deaf,
-    See_invisible, Invis, HWwalking, EWwalking, Breathless
+    See_invisible, Invis, HWwalking, EWwalking, Breathless, Protection_from_shape_changers
 } from './youprop.js';
 import { Role_if } from './const.js';
 
@@ -844,12 +844,17 @@ export async function nh_timeout() {
             case STONE_RES:
             case DISPLACED:
             case WARN_OF_MON:
-            case PROT_FROM_SHAPE_CHANGERS:
                 /* eating_dangerous_corpse(), wielding_corpse(),
-                   toggle_displacement(), restartcham() */
+                   toggle_displacement() */
                 throw new Error(`nh_timeout(): timeout of property ${idx} not ported yet`);
             case DETECT_MONSTERS:
                 see_monsters();
+                break;
+            case PROT_FROM_SHAPE_CHANGERS:
+                /* timed Protection_from_shape_changers is via
+                   #wizintrinsic only */
+                if (!Protection_from_shape_changers())
+                    restartcham();
                 break;
             case GLIB:
                 make_glib(0); /* might update persistent inventory */

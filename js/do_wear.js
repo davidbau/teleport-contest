@@ -151,6 +151,7 @@ import { AKLYS } from './objects.js';
 import { LEFT_HANDED, RIGHT_HANDED } from './const.js';
 import { float_up as float_up_dw } from './trap.js';
 import { gulp_blnd_check } from './mhitu.js';
+import { rescham, restartcham } from './mon.js';
 
 /* C ref: decl.c c_armor ... c_that_ */
 const c_armor = "armor", c_suit = "suit", c_shirt = "shirt",
@@ -1120,8 +1121,8 @@ export async function Ring_on(obj) {
         u.udaminc += obj.spe;
         break;
     case O.RIN_PROTECTION_FROM_SHAPE_CHAN:
-        /* rescham() */
-        throw new Error('Ring_on(): rescham() not ported yet');
+        await rescham();
+        break;
     case O.RIN_PROTECTION:
         /* usually learn enchantment and discover type;
            won't happen if ring is unseen or if it's +0
@@ -1234,7 +1235,7 @@ async function Ring_off_or_gone(obj, gone) {
            shape again; however, might still be protected if wearing
            2nd ring of this type (or via #wizintrinsic) */
         if (!Protection_from_shape_changers_rg())
-            throw new Error('Ring_off_or_gone(): restartcham() not ported yet');
+            restartcham();
         break;
     }
 }

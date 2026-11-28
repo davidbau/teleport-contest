@@ -223,12 +223,12 @@ import { mnexto } from './teleport.js';
 import { You_feel } from './display.js';
 import { impossible } from './hack.js';
 import { um_dist } from './shk.js';
-import { breathless } from './mondata.js';
+import { breathless, can_blow } from './mondata.js';
 import { xkilled } from './mon.js';
 import { growl, yelp, whimper } from './sounds.js';
 import { an, singular, xname } from './objnam.js';
 import { Glib, Fumbling, Underwater } from './youprop.js';
-import { A_DEX } from './const.js';
+import { A_DEX, NOSE } from './const.js';
 import { splitobj } from './mkobj.js';
 import { fingers_or_gloves } from './do_wear.js';
 import { Yname2, otense } from './objnam.js';
@@ -308,6 +308,7 @@ import { doaltarobj as doaltarobj_hp, dropy as dropy_hp } from './do.js';
 import { encumber_msg as encumber_msg_hp } from './pickup.js';
 import { carried as carried_hp, FOOD_CLASS as FOOD_CLASS_HP } from './objects.js';
 import { IRONBARS as IRONBARS_HP, IS_ALTAR as IS_ALTAR_HP } from './const.js';
+import { vault_summon_gd } from './vault.js';
 
 // C ref: apply.c its_dead() -- the stethoscope applied to a corpse or
 // statue at <rx,ry>; returns TRUE if it gave a message
@@ -1167,6 +1168,27 @@ async function do_break_wand(obj) {
     return ECMD_TIME;
 }
 
+// C ref: apply.c whistle_str[]
+const whistle_str = (s) => `produce a ${s} whistling sound.`;
+
+// C ref: apply.c use_whistle()
+async function use_whistle(obj) {
+    if (!can_blow(game.youmonst)) {
+        await You("are incapable of using the whistle.");
+    } else if (Underwater()) {
+        await You(`blow bubbles through ${yname_lp(obj)}.`);
+    } else {
+        if (Deaf())
+            await You_feel(`rushing air tickle your ${body_part(NOSE)}.`);
+        else
+            await You(whistle_str(obj.cursed ? "shrill" : "high"));
+        /* Soundeffect(se_shrill_whistle, 50) */
+        await wake_nearby_bl(true);
+        if (obj.cursed)
+            vault_summon_gd();
+    }
+}
+
 // C ref: apply.c doapply() -- the #apply command
 export async function doapply() {
     if (nohands(game.youmonst.data)) {
@@ -1250,9 +1272,14 @@ export async function doapply() {
     case O.MAGIC_WHISTLE:
         throw new Error('doapply(): use_magic_whistle() not ported yet');
     case O.TIN_WHISTLE:
-        throw new Error('doapply(): use_whistle() not ported yet');
+        await use_whistle(obj);
+        break;
     case EUCALYPTUS_LEAF:
-        throw new Error('doapply(): eucalyptus leaf whistle not ported yet');
+        /* MRKR: Every Druid knows that you can blow on a leaf */
+        if (obj.blessed)
+            throw new Error('doapply(): blessed eucalyptus leaf (use_magic_whistle()) not ported yet');
+        await use_whistle(obj);
+        break;
     case O.STETHOSCOPE:
         res = await use_stethoscope(obj);
         break;

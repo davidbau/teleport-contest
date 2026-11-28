@@ -11,7 +11,7 @@ import { impossible } from './hack.js';
 import { nhcb_counts, nhcb_name } from './nhlua.js';
 import { NHCB_CMD_BEFORE } from './const.js';
 import { dobreathe, dospit, dohide, doremove, dosummon,
-         domindblast, dospinweb, dogaze } from './polyself.js';
+         domindblast, dospinweb, dogaze, dopoly } from './polyself.js';
 import { game } from './gstate.js';
 import { nhgetch } from './input.js';
 import { newsym, flush_screen, pline, You_cant, You } from './display.js';
@@ -907,7 +907,7 @@ async function domonability() {
         else
             aggravate();
     } else if (is_vampire(uptr) || is_vampshifter(game.youmonst)) {
-        throw new Error('domonability(): dopoly() not ported yet');
+        return await dopoly();
     } else if (u.usteed && can_breathe(u.usteed.data)) {
         throw new Error('domonability(): pet_ranged_attk() not ported yet');
     } else if (u.umonnum !== u.umonster) { /* Upolyd */

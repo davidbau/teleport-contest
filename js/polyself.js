@@ -489,11 +489,14 @@ export async function polyself(psflags) {
         && (draconian || monsterpoly || isvamp || iswere))
         forcecontrol = false;
 
+    /* C's 'goto do_merge/do_shift/do_vampyr' jumps into the block of
+       "special changes that don't require polyok()" below are
+       'entry = ...; break do_special;' */
+    let entry = null;
+    do_special: {
     if (monsterpoly && isvamp) {
-        /* goto do_vampyr; */
-        await polyself_special('vampyr', mntmp, controllable_poly, gvariant,
-                               old_light);
-        return;
+        entry = 'vampyr'; /* goto do_vampyr; */
+        break do_special;
     }
 
     if (controllable_poly || forcecontrol) {
@@ -577,10 +580,8 @@ export async function polyself(psflags) {
             } else if (iswere && (were_beastie(mntmp) === u.ulycn
                                   || mntmp === counter_were(u.ulycn)
                                   || (Upolyd() && mntmp === M.PM_HUMAN))) {
-                /* goto do_shift; */
-                await polyself_special('shift', mntmp, controllable_poly,
-                                       gvariant, old_light);
-                return;
+                entry = 'shift'; /* goto do_shift; */
+                break do_special;
             } else if (!polyok(mons[mntmp])
                        /* Note:  humans are illegal as monsters, but an
                           illegal monster forces newman(), which is what
@@ -623,22 +624,87 @@ export async function polyself(psflags) {
         /* allow skin merging, even when polymorph is controlled */
         if (draconian && (tryct <= 0
                           || mntmp === armor_to_dragon(game.uarm.otyp))) {
-            /* goto do_merge; */
-            await polyself_special('merge', mntmp, controllable_poly,
-                                   gvariant, old_light);
-            return;
+            entry = 'merge'; /* goto do_merge; */
+            break do_special;
         }
         if (isvamp && (tryct <= 0 || mntmp === PM_WOLF
                        || mntmp === PM_FOG_CLOUD || is_bat(mons[mntmp]))) {
-            /* goto do_vampyr; */
-            await polyself_special('vampyr', mntmp, controllable_poly,
-                                   gvariant, old_light);
-            return;
+            entry = 'vampyr'; /* goto do_vampyr; */
+            break do_special;
         }
     } else if (draconian || iswere || isvamp) {
         /* special changes that don't require polyok() */
-        await polyself_special(draconian ? 'merge' : iswere ? 'shift' : 'vampyr',
-                               mntmp, controllable_poly, gvariant, old_light);
+        entry = draconian ? 'merge' : iswere ? 'shift' : 'vampyr';
+    }
+    } /* do_special: */
+    if (entry) {
+        if (entry === 'merge') {
+            /* do_merge: */
+            mntmp = armor_to_dragon(game.uarm.otyp);
+            if (!(game.mvitals[mntmp].mvflags & G_GENOD)) {
+                const uarm = game.uarm;
+                const was_lit = uarm.lamplit;
+                const arm_light = artifact_light(uarm) ? arti_light_radius(uarm) : 0;
+
+                /* allow G_EXTINCT */
+                if (uarm.otyp >= O.GRAY_DRAGON_SCALES
+                    && uarm.otyp <= O.YELLOW_DRAGON_SCALES) { /* Is_dragon_scales() */
+                    /* dragon scales remain intact as uskin */
+                    await You("merge with your scaly armor.");
+                } else { /* dragon scale mail reverts to scales */
+                    /* similar to noarmor(invent.c),
+                       shorten to "<color> scale mail" */
+                    buf = strsubst_ps(simpleonames(uarm), " dragon ", " ");
+                    /* tricky phrasing; dragon scale mail is singular, dragon
+                       scales are plural (note: we don't use "set of scales",
+                       which usually overrides the distinction, here) */
+                    await Your(`${buf} reverts to scales as you merge with them.`);
+                    /* uarm->spe enchantment remains unchanged;
+                       re-converting scales to mail poses risk
+                       of evaporation due to over enchanting */
+                    uarm.otyp += O.GRAY_DRAGON_SCALES - O.GRAY_DRAGON_SCALE_MAIL;
+                    observe_object_ps(uarm, Hallucination_ps());
+                    game.disp_botl = true; /* AC is changing */
+                }
+                game.uskin = uarm;
+                game.uarm = null;
+                /* save/restore hack */
+                game.uskin.owornmask |= I_SPECIAL;
+                if (was_lit)
+                    await maybe_adjust_light(game.uskin, arm_light);
+                /* update_inventory(): no perm_invent */
+            }
+        } else if (entry === 'shift') {
+            /* do_shift: */
+            if (Upolyd() && were_beastie(mntmp) !== u.ulycn)
+                mntmp = M.PM_HUMAN; /* Illegal; force newman() */
+            else
+                mntmp = u.ulycn;
+        } else { /* entry === 'vampyr' */
+            /* do_vampyr: */
+            if (mntmp < LOW_PM || (mons[mntmp].geno & M.G_UNIQ)) {
+                mntmp = (game.youmonst.data === mons[PM_VAMPIRE_LEADER]
+                         && !rn2(10)) ? PM_WOLF
+                                      : !rn2(4) ? PM_FOG_CLOUD
+                                                : PM_VAMPIRE_BAT;
+                if (ismnum(game.youmonst.cham)
+                    && !is_vampire(game.youmonst.data) && !rn2(2))
+                    mntmp = game.youmonst.cham;
+            }
+            if (controllable_poly) {
+                buf = `Become ${an(pmname(mons[mntmp], gvariant.v))}?`;
+                if ((await tty_yn_function_ps(buf, "yn", 'n')) !== 'y') /* y_n() */
+                    return;
+            }
+        }
+        /* if polymon fails, "you feel" message has been given
+           so don't follow up with another polymon or newman;
+           sex_change_ok left disabled here */
+        if (mntmp === M.PM_HUMAN)
+            await newman(); /* werecritter */
+        else
+            /* (void) */ await polymon(mntmp);
+        await polyself_made_change(old_light); /* goto made_change */
         return;
     }
 
@@ -665,83 +731,6 @@ export async function polyself(psflags) {
     game.sex_change_ok--; /* reset */
 
     await polyself_made_change(old_light);
-}
-
-/* C ref: polyself.c polyself() -- the "special changes that don't require
-   polyok()" block, entered at its do_merge:, do_shift: or do_vampyr: label;
-   it ends with 'goto made_change' */
-async function polyself_special(entry, mntmp, controllable_poly, gvariant,
-                                old_light) {
-    const u = game.u;
-    let buf;
-
-    if (entry === 'merge') {
-        /* do_merge: */
-        mntmp = armor_to_dragon(game.uarm.otyp);
-        if (!(game.mvitals[mntmp].mvflags & G_GENOD)) {
-            const uarm = game.uarm;
-            const was_lit = uarm.lamplit;
-            const arm_light = artifact_light(uarm) ? arti_light_radius(uarm) : 0;
-
-            /* allow G_EXTINCT */
-            if (uarm.otyp >= O.GRAY_DRAGON_SCALES
-                && uarm.otyp <= O.YELLOW_DRAGON_SCALES) { /* Is_dragon_scales() */
-                /* dragon scales remain intact as uskin */
-                await You("merge with your scaly armor.");
-            } else { /* dragon scale mail reverts to scales */
-                /* similar to noarmor(invent.c),
-                   shorten to "<color> scale mail" */
-                buf = strsubst_ps(simpleonames(uarm), " dragon ", " ");
-                /* tricky phrasing; dragon scale mail is singular, dragon
-                   scales are plural (note: we don't use "set of scales",
-                   which usually overrides the distinction, here) */
-                await Your(`${buf} reverts to scales as you merge with them.`);
-                /* uarm->spe enchantment remains unchanged;
-                   re-converting scales to mail poses risk
-                   of evaporation due to over enchanting */
-                uarm.otyp += O.GRAY_DRAGON_SCALES - O.GRAY_DRAGON_SCALE_MAIL;
-                observe_object_ps(uarm, Hallucination_ps());
-                game.disp_botl = true; /* AC is changing */
-            }
-            game.uskin = uarm;
-            game.uarm = null;
-            /* save/restore hack */
-            game.uskin.owornmask |= I_SPECIAL;
-            if (was_lit)
-                await maybe_adjust_light(game.uskin, arm_light);
-            /* update_inventory(): no perm_invent */
-        }
-    } else if (entry === 'shift') {
-        /* do_shift: */
-        if (Upolyd() && were_beastie(mntmp) !== u.ulycn)
-            mntmp = M.PM_HUMAN; /* Illegal; force newman() */
-        else
-            mntmp = u.ulycn;
-    } else { /* entry === 'vampyr' */
-        /* do_vampyr: */
-        if (mntmp < LOW_PM || (mons[mntmp].geno & M.G_UNIQ)) {
-            mntmp = (game.youmonst.data === mons[PM_VAMPIRE_LEADER]
-                     && !rn2(10)) ? PM_WOLF
-                                  : !rn2(4) ? PM_FOG_CLOUD
-                                            : PM_VAMPIRE_BAT;
-            if (ismnum(game.youmonst.cham)
-                && !is_vampire(game.youmonst.data) && !rn2(2))
-                mntmp = game.youmonst.cham;
-        }
-        if (controllable_poly) {
-            buf = `Become ${an(pmname(mons[mntmp], gvariant.v))}?`;
-            if ((await tty_yn_function_ps(buf, "yn", 'n')) !== 'y') /* y_n() */
-                return;
-        }
-    }
-    /* if polymon fails, "you feel" message has been given
-       so don't follow up with another polymon or newman;
-       sex_change_ok left disabled here */
-    if (mntmp === M.PM_HUMAN)
-        await newman(); /* werecritter */
-    else
-        /* (void) */ await polymon(mntmp);
-    await polyself_made_change(old_light); /* goto made_change */
 }
 
 /* the 'made_change:' tail of polyself() */
@@ -1894,6 +1883,23 @@ export async function dosummon() {
     await exercise(A_WIS, true);
     if (!await were_summon_ps(game.youmonst.data, true, out))
         await pline("But none arrive.");
+    return ECMD_TIME;
+}
+
+// C ref: polyself.c dopoly()
+export async function dopoly() {
+    const u = game.u;
+    const savedat = game.youmonst.data;
+
+    if (is_vampire(game.youmonst.data) || is_vampshifter(game.youmonst)) {
+        await polyself(POLY_MONSTER);
+        if (savedat !== game.youmonst.data) {
+            /* Ugender */
+            const Ugender = (Upolyd() ? u.mfemale : game.flags.female) ? 1 : 0;
+            await You(`transform into ${an(pmname(game.youmonst.data, Ugender))}.`);
+            newsym(u.ux, u.uy);
+        }
+    }
     return ECMD_TIME;
 }
 

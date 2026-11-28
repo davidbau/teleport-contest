@@ -62,7 +62,7 @@ import { set_itimeout, make_confused, make_stunned, make_blinded, make_deaf,
 import {
     Fire_resistance, Stunned, Confusion, Blind, Halluc_resistance, Hallucination, Deaf,
     See_invisible, Invis, HWwalking, EWwalking, Breathless, Protection_from_shape_changers,
-    Acid_resistance, Stone_resistance, Unaware
+    Acid_resistance, Stone_resistance, Unaware, Displaced, Warn_of_mon
 } from './youprop.js';
 import { Role_if } from './const.js';
 
@@ -75,7 +75,7 @@ import { heal_legs, unconscious } from './trap.js';
 import { stop_occupation } from './allmain.js';
 import { nomul } from './hack.js';
 import { Popeye, morehungry, vomit, eating_dangerous_corpse } from './eat.js';
-import { wielding_corpse } from './do_wear.js';
+import { wielding_corpse, toggle_displacement } from './do_wear.js';
 import { make_vomiting, make_slimed, make_stoned, incr_itimeout } from './potion.js';
 import { exercise } from './attrib.js';
 import { A_DEX, A_CON, A_STR, NECK, FAINTING, SICK_NONVOMITABLE, M_AP_MONSTER,
@@ -875,9 +875,21 @@ export async function nh_timeout() {
                 }
                 break;
             case DISPLACED:
+                if (!Displaced()) /* give a message */
+                    await toggle_displacement(null, 0, false);
+                break;
             case WARN_OF_MON:
-                /* toggle_displacement(), WARN_OF_MON's svc.context.warntype */
-                throw new Error(`nh_timeout(): timeout of property ${idx} not ported yet`);
+                /* timed Warn_of_mon is via #wizintrinsic only */
+                if (!Warn_of_mon()) {
+                    const wt = game.context.warntype = game.context.warntype || {};
+                    const wptr = wt.species || null;
+
+                    wt.species = null;
+                    wt.speciesidx = NON_PM_HE;
+                    if (wptr)
+                        await You(`are no longer warned about ${makeplural(wptr.pmnames[NEUTRAL])}.`);
+                }
+                break;
             case DETECT_MONSTERS:
                 see_monsters();
                 break;

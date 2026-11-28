@@ -324,7 +324,7 @@ async function toggle_stealth(obj,
 
 // C ref: do_wear.c toggle_displacement() -- putting on or taking off an
 // item which confers displacement
-async function toggle_displacement(obj,
+export async function toggle_displacement(obj,
                                    oldprop, /* prop[].extrinsic, with obj->owornmask
                                                stripped by caller */
                                    on) {

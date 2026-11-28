@@ -50,7 +50,7 @@ import { polyfood } from './mon.js';
 import { SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN, NON_PM, NEUTRAL } from './const.js';
 import { FIRE_RES, COLD_RES, SLEEP_RES, DISINT_RES, SHOCK_RES, POISON_RES,
          ACID_RES, STONE_RES, TELEPORT, TELEPORT_CONTROL, TELEPAT,
-         LAST_PROP } from './const.js';
+         LAST_PROP, DISPLACED } from './const.js';
 import { can_teleport, control_teleport, telepathic, attacktype_fordmg } from './mondata.js';
 import { getobj } from './invent.js';
 import { is_edible, surface } from './iactions.js';
@@ -102,7 +102,7 @@ import { make_confused, make_stunned, make_vomiting, make_blinded, make_deaf,
          incr_itimeout, make_slimed, make_hallucinated, make_glib, make_sick,
          make_stoned, delayed_killer } from './potion.js';
 import { CXN_NORMAL, an } from './objnam.js';
-import { fingers_or_gloves } from './do_wear.js';
+import { fingers_or_gloves, toggle_displacement } from './do_wear.js';
 import { SICK_VOMITABLE, SICK_ALL } from './const.js';
 import { paranoid_query, donull } from './cmd.js';
 import { tty_yn_function } from './wintty.js';
@@ -117,7 +117,7 @@ import { g_at } from './vault.js';
 import { Wwalking, Flying } from './youprop.js';
 import { is_clinger } from './mondata.js';
 import { still_chewing } from './hack.js';
-import { HStun } from './youprop.js';
+import { HStun, Displaced } from './youprop.js';
 import { welded } from './wield.js';
 import { W_RING } from './const.js';
 import { remove_worn_item } from './steal.js';
@@ -1476,7 +1476,10 @@ async function cpostfx(pm) {
         }
         break;
     case M.PM_DISPLACER_BEAST:
-        throw new Error('cpostfx(): toggle_displacement() not ported yet');
+        if (!Displaced()) /* give a message (before setting the timeout) */
+            await toggle_displacement(null, 0, true);
+        incr_itimeout(DISPLACED, d(6, 6));
+        break;
     case M.PM_DISENCHANTER:
         /* picks an intrinsic at random and removes it; there's
            no feedback if hero already lacks the chosen ability */

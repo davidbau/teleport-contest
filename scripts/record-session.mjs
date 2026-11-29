@@ -395,7 +395,11 @@ async function recordSegment({
     if (isFirstSegment) await clearStaleState(installDir);
 
     const playerName = parseNethackrcName(seg.nethackrc) ?? '';
-    const args = ['-u', playerName];
+    // Name the install directory with -d as well as NETHACKDIR: NetHack
+    // ignores an environment value longer than 128 characters (nh_getenv),
+    // so a deeply nested checkout would fall back to the compiled-in
+    // /usr/games path and fail to start.  -d has no length limit.
+    const args = ['-d', installDir, '-u', playerName];
 
     const env = {
         ...process.env,

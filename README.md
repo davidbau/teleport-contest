@@ -1,5 +1,13 @@
 # The Teleport Coding Challenge
 
+> **Phase One is complete.** Thank you to everyone who took part; see the
+> [final standings](https://mazesofmenace.ai/).
+>
+> **Phase Two finalists:** merge the
+> [`phase2` branch](https://github.com/davidbau/teleport-contest/tree/phase2)
+> (`git fetch upstream && git merge upstream/phase2`) and follow
+> [`phase2/README.md`](https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md).
+
 *A guide to porting the Mazes of Menace from C to JavaScript, for
 adventurers traveling with a small swarm of LLM coding assistants.
 [Fork it now.](https://github.com/davidbau/teleport-contest/fork)*

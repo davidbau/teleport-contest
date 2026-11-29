@@ -139,6 +139,18 @@ cd "$RECORDER_DIR"
 export SOURCE_DATE_EPOCH="${TELEPORT_BUILD_EPOCH:-1777723200}"
 make -j"$NPROC" SYSCFLAGS="$LUA_SYSCFLAGS" >/dev/null
 make install >/dev/null
+# The game reads its system configuration from sysconf in the install
+# directory and will not start without it ("Unable to open SYSCF_FILE").
+# Install upstream's, open debug mode to every user (the reference
+# recordings are played in debug mode), and drop the debugger path the
+# recorder never uses.
+SYSCONF="$INSTALL_PREFIX/games/lib/nethackdir/sysconf"
+[ -f "$SYSCONF" ] || cp sys/unix/sysconf "$SYSCONF"
+sed -i.bak -e 's|^WIZARDS=.*|WIZARDS=*|' -e 's|^GDBPATH=.*|#GDBPATH=/usr/bin/gdb|' "$SYSCONF"
+if [ "$OS" = "Darwin" ]; then
+    sed -i.bak -e 's|^GREPPATH=.*|GREPPATH=/usr/bin/grep|' "$SYSCONF"
+fi
+rm -f "$SYSCONF.bak"
 echo
 echo "[ok] recorder built: $RECORDER_DIR/src/nethack"
 echo "[ok] installed to:    $INSTALL_PREFIX/games/lib/nethackdir/"

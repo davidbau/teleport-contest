@@ -1,6 +1,6 @@
 # NetHack 5.0 recorder patches
 
-Nine patches that turn the Phase II reference source (commit `f08b2abe3`
+Ten patches that turn the Phase II reference source (commit `f08b2abe3`
 of github.com/davidbau/NetHack) into a deterministic, reproducible
 "recorder" build whose run-to-run behavior is exactly what the JS port has
 to match.
@@ -16,6 +16,7 @@ to match.
 | 007 | `phase2-visible-deviations` | The `undo` option and `#undo`/`#redo` rows, `perm_invent`/`perminv_mode` in the options menu, the `statuslines:3` condition fix, a development shopkeeper check compiled out | The reference build has these four visible differences from upstream |
 | 008 | `portable-argument-order` | Evaluate PRNG-consuming call arguments left to right at 14 call sites; the UNIX apple joke on every host | The same PRNG stream and text on every build host |
 | 009 | `port-name` | Pin `PORT_ID` to `Teleport` | The version banner reads the same as the reference build's on every host |
+| 010 | `fmt-ptr-placeholder` | Print `<ptr>` (or `<null>`) for every pointer `fmt_ptr()` formats, in place of the address | `#timeout`, `#lightsources` and other wizard-mode screens print addresses, which ASLR changes on every run, so no recording matches another run of C, let alone a port |
 
 ## Apply
 

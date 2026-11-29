@@ -1,0 +1,78 @@
+{
+  "format": "nethack-livesnap-authority-registry-1",
+  "schemaVersion": 1,
+  "facts": [
+    {
+      "fact": "game-family identity",
+      "authority": "/global/identity/gameId",
+      "copies": ["/manifest/gameId"],
+      "invariant": "all values are byte-identical strings"
+    },
+    {
+      "fact": "current level",
+      "authority": "/global/hero/level",
+      "copies": ["/manifest/currentLevel"],
+      "invariant": "all values identify the same listed level part"
+    },
+    {
+      "fact": "object ownership",
+      "authority": "Object.placement",
+      "indexes": ["Hero.inventory", "Monster.inventory", "Object.contents", "LevelOrdering.floorObjects", "LevelOrdering.buriedObjects", "GlobalOrdering.migratingObjects", "GlobalOrdering.billObjects"],
+      "invariant": "each placement with an active ownership index occurs exactly once in that index and in no competing index; free and deleted objects occur in none of the listed indexes"
+    },
+    {
+      "fact": "suspended tutorial inventory",
+      "authority": "TutorialSuspension.hero.inventory",
+      "invariant": "top-level entries are global free objects disjoint from active Hero.inventory; their contents have ordinary containment ownership"
+    },
+    {
+      "fact": "level monster processing order",
+      "authority": "LevelOrdering.monsters plus Monster.placement",
+      "invariant": "every top-level monster in the level part occurs exactly once, including limbo, detached and deleted nodes; embedded remnants are excluded. Membership alone does not imply occupancy"
+    },
+    {
+      "fact": "shop bill object order",
+      "authority": "GlobalOrdering.billObjects plus each bill object’s shopkeeper reference",
+      "invariant": "preserve the current level batch first, then inactive batches by ascending numeric ledger, keeping order within each batch. The referenced shopkeeper must belong to an encoded level"
+    },
+    {
+      "fact": "plane bubble traversal direction",
+      "authority": "DungeonState.planeBubbleTraversal",
+      "invariant": "one global direction governs both Air clouds and Water bubbles"
+    },
+    {
+      "fact": "floor pile order",
+      "authority": "LevelOrdering.piles[*].objects",
+      "independentFrom": ["LevelOrdering.floorObjects"],
+      "invariant": "each floor object occurs exactly once in the pile at Object.position"
+    },
+    {
+      "fact": "hero equipment",
+      "authority": "Hero.equipment",
+      "copies": ["Object.wornMask"],
+      "invariant": "each equipped object has compatible ownership and the bits required by its slot in bitsets.objectWornMask, including both required bits for skin; no other object claims an exclusive slot"
+    },
+    {
+      "fact": "monster equipment",
+      "authority": "Monster.wielded",
+      "copies": ["Object.wornMask", "Monster.wornMask"],
+      "invariant": "the wielded object is carried and has the primary-weapon bit; Monster.wornMask equals the union of carried objects' monsterAggregateFlags, excluding the weapon bit and gearRecheckPending"
+    },
+    {
+      "fact": "timer existence and order",
+      "authority": "GlobalEntities.timers plus Scheduler.timerQueue",
+      "copies": ["Object.timersAttached"],
+      "invariant": "queue contains every timer exactly once and attached counts equal target counts; preserve the active/global batch first, then inactive batches by ascending numeric ledger, preserving recorded order within each batch even at tied deadlines"
+    },
+    {
+      "fact": "light existence and order",
+      "authority": "owning lightSources registry plus LevelOrdering.lightSources and GlobalOrdering.lightSources",
+      "invariant": "each level order contains its local lights exactly once; global order contains every local and global light exactly once and its per-level projections match; preserve the active/global batch first, then inactive batches by ascending numeric ledger"
+    },
+    {
+      "fact": "object definition and identification",
+      "authority": "StaticOverlays.objectDefinitions, StaticOverlays.appearanceDefinitions and KnowledgeState.objectTypeKnowledge",
+      "invariant": "definition facts and player-knowledge facts are never inferred from one another; the two definition maps together cover the whole object table, named types and appearance-only slots alike, because the appearance shuffle permutes across both"
+    }
+  ]
+}

@@ -34,7 +34,8 @@ in the distance.* Let's begin.
    [Fork it now.](https://github.com/davidbau/teleport-contest/fork)
 2. **Read the C.** The full NetHack 5.0 source lives upstream at
    [NetHack/NetHack](https://github.com/NetHack/NetHack) (tag
-   `NetHack-5.0.0_Release`, also pulled in here as a submodule at
+   `NetHack-5.0.0_Release` for Phase I; Phase II's reference, upstream
+   plus curated fixes, is pulled in here as a submodule at
    `nethack-c/upstream/`). Read it. Implement the equivalent in
    `js/`. Faithfully — including its bugs, its quirks, and its
    forty-six years of accumulated tradition.

@@ -1,0 +1,9 @@
+{
+  "id": "quendor",
+  "version": 5,
+  "name": "Quendor",
+  "description": "Explore the Colossal Cave and the mechanical wonders of Quendor.",
+  "defaultEnabled": false,
+  "entry": "index.mjs",
+  "replaces": "sokoban"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "frobozz",
+  "version": 1,
+  "name": "Frobozz",
+  "description": "An empty extension, waiting for your own design.",
+  "defaultEnabled": false,
+  "entry": "index.mjs"
+}

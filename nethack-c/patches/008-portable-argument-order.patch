@@ -1,0 +1,249 @@
+Portability: the same PRNG stream on every build host.
+
+C leaves the evaluation order of a function's arguments unspecified, and
+clang on Linux and on macOS order them differently.  Where a call passes two
+arguments that each consume the PRNG, the two hosts drew the numbers in a
+different order.  Each such call site (14 of them: poisonous corpses and
+globs, contaminated fountains and spellbook poison, the drawbridge's chains,
+the Rogue level's mini-walls, an arch-lich's starting weapon, Medusa-level
+statues and gas clouds, throne attribute changes, wounded legs, and stun
+flavor) now evaluates its arguments left to right through temporaries,
+which is what the reference recordings do.
+
+ALSO the apple joke: eating an apple shows the UNIX "Core dumped." text on
+every build host (macOS builds otherwise show a different joke).
+
+diff -u a/src/dbridge.c b/src/dbridge.c
+--- a/src/dbridge.c
++++ b/src/dbridge.c
+@@ -962,8 +962,11 @@
+         /* doesn't matter if we happen to pick <x,y2> or <x2,y>;
+            since drawbridges are never placed diagonally, those
+            pairings will always match one of <x,y> or <x2,y2> */
+-        otmp = mksobj_at(IRON_CHAIN, rn2(2) ? x : x2, rn2(2) ? y : y2, TRUE,
+-                         FALSE);
++        {
++            coordxy chx = rn2(2) ? x : x2; /* PRNG arguments in   */
++            coordxy chy = rn2(2) ? y : y2; /* source order        */
++            otmp = mksobj_at(IRON_CHAIN, chx, chy, TRUE, FALSE);
++        }
+         /* a force of 5 here would yield a radius of 2 for
+            iron chain; anything less produces a radius of 1 */
+         (void) scatter(otmp->ox, otmp->oy, 1, MAY_HIT, otmp);
+diff -u a/src/eat.c b/src/eat.c
+--- a/src/eat.c
++++ b/src/eat.c
+@@ -1934,9 +1934,12 @@
+         tp++;
+         pline("Ecch - that must have been poisonous!");
+         if (!Poison_resistance) {
+-            poison_strdmg(rnd(4), rnd(15),
+-                          !glob ? "poisonous corpse" : "poisonous glob",
+-                          KILLED_BY_AN);
++            {
++                int pdmg = rnd(4), pblood = rnd(15); /* PRNG args in order */
++                poison_strdmg(pdmg, pblood,
++                              !glob ? "poisonous corpse" : "poisonous glob",
++                              KILLED_BY_AN);
++            }
+         } else
+             You("seem unaffected by the poison.");
+ 
+@@ -2181,7 +2184,9 @@
+         } else if (otmp->otyp == APPLE && otmp->cursed && !Sleep_resistance) {
+             ; /* skip core joke; feedback deferred til fpostfx() */
+ 
+-#if defined(MAC68K) || defined(MACOS)
++/* the UNIX "Core dumped." apple joke on every build host, so a recording
++   reads the same on macOS and Linux.  Was: defined(MAC68K)||defined(MACOS) */
++#if 0
+         /* KMH -- Why should Unix have all the fun?
+            We check MACOS before UNIX to get the Apple-specific apple
+            message; the '#if UNIX' code will still kick in for pear. */
+@@ -2800,7 +2805,10 @@
+     if (otmp->oclass == WEAPON_CLASS && otmp->opoisoned) {
+         pline("Ecch - that must have been poisonous!");
+         if (!Poison_resistance) {
+-            poison_strdmg(rnd(4), rnd(15), xname(otmp), KILLED_BY_AN);
++            {
++                int pdmg = rnd(4), pblood = rnd(15); /* PRNG args in order */
++                poison_strdmg(pdmg, pblood, xname(otmp), KILLED_BY_AN);
++            }
+         } else
+             You("seem unaffected by the poison.");
+     } else if (!nodelicious) {
+diff -u a/src/extralev.c b/src/extralev.c
+--- a/src/extralev.c
++++ b/src/extralev.c
+@@ -236,7 +236,10 @@
+             }
+             here.doortable = 0;
+         }
+-    miniwalk(rn2(3), rn2(3));
++    {
++        int mwx = rn2(3), mwy = rn2(3); /* PRNG args in source order */
++        miniwalk(mwx, mwy);
++    }
+     svn.nroom = 0;
+     for (y = 0; y < 3; y++)
+         for (x = 0; x < 3; x++) {
+diff -u a/src/fountain.c b/src/fountain.c
+--- a/src/fountain.c
++++ b/src/fountain.c
+@@ -304,8 +304,10 @@
+                 losehp(rnd(4), "unrefrigerated sip of juice", KILLED_BY_AN);
+                 break;
+             }
+-            poison_strdmg(rn1(4, 3), rnd(10), "contaminated water",
+-                          KILLED_BY);
++            {
++                int pdmg = rn1(4, 3), pextra = rnd(10); /* PRNG args in order */
++                poison_strdmg(pdmg, pextra, "contaminated water", KILLED_BY);
++            }
+             exercise(A_CON, FALSE);
+             break;
+         case 22: /* Fountain of snakes! */
+diff -u a/src/makemon.c b/src/makemon.c
+--- a/src/makemon.c
++++ b/src/makemon.c
+@@ -760,8 +760,11 @@
+         if (ptr == &mons[PM_MASTER_LICH] && !rn2(13))
+             (void) mongets(mtmp, (rn2(7) ? ATHAME : WAN_NOTHING));
+         else if (ptr == &mons[PM_ARCH_LICH] && !rn2(3)) {
+-            otmp = mksobj(rn2(3) ? ATHAME : QUARTERSTAFF, TRUE,
+-                          rn2(13) ? FALSE : TRUE);
++            {
++                int mtyp = rn2(3) ? ATHAME : QUARTERSTAFF; /* PRNG args in order */
++                boolean mbless = rn2(13) ? FALSE : TRUE;
++                otmp = mksobj(mtyp, TRUE, mbless);
++            }
+             if (otmp->spe < 2)
+                 otmp->spe = rnd(3);
+             if (!rn2(4))
+diff -u a/src/mkmaze.c b/src/mkmaze.c
+--- a/src/mkmaze.c
++++ b/src/mkmaze.c
+@@ -668,12 +668,17 @@
+             }
+         }
+ 
+-        if (rn2(2))
+-            otmp = mk_tt_object(STATUE, somex(croom), somey(croom));
+-        else /* Medusa statues don't contain books */
++        if (rn2(2)) {
++            int sx = somex(croom); /* somex before somey: the */
++            int sy = somey(croom); /* argument evaluation order */
++            otmp = mk_tt_object(STATUE, sx, sy); /* is platform-dependent      */
++        } else { /* Medusa statues don't contain books */
++            int sx = somex(croom);
++            int sy = somey(croom);
+             otmp =
+                 mkcorpstat(STATUE, (struct monst *) 0, (struct permonst *) 0,
+-                           somex(croom), somey(croom), CORPSTAT_NONE);
++                           sx, sy, CORPSTAT_NONE);
++        }
+         if (otmp) {
+             tryct = 0;
+             while (++tryct < 100
+@@ -1501,7 +1506,8 @@
+         coordxy y = rn1(ROWNO - 4, 3);
+ 
+         if (levl[x][y].typ == LAVAPOOL) {
+-            NhRegion *r = create_gas_cloud(x, y, rn1(10, sizemin), rn1(10, 5));
++            int gc1 = rn1(10, sizemin), gc2 = rn1(10, 5); /* PRNG args in order */
++            NhRegion *r = create_gas_cloud(x, y, gc1, gc2);
+ 
+             clear_heros_fault(r);
+             snd = TRUE;
+diff -u a/src/sit.c b/src/sit.c
+--- a/src/sit.c
++++ b/src/sit.c
+@@ -67,7 +67,10 @@
+ 
+         switch (effect) {
+         case 1:
+-            (void) adjattrib(rn2(A_MAX), -rn1(4, 3), FALSE);
++            {
++                int aidx = rn2(A_MAX), aamt = -rn1(4, 3); /* PRNG args in order */
++                (void) adjattrib(aidx, aamt, FALSE);
++            }
+             losehp(rnd(10), "cursed throne", KILLED_BY_AN);
+             break;
+         case 2:
+diff -u a/src/spell.c b/src/spell.c
+--- a/src/spell.c
++++ b/src/spell.c
+@@ -161,9 +161,12 @@
+         /* temp disable in_use; death should not destroy the book */
+         was_in_use = bp->in_use;
+         bp->in_use = FALSE;
+-        poison_strdmg(Poison_resistance ? rn1(2, 1) : rn1(4, 3),
+-                      rnd(Poison_resistance ? 6 : 10),
+-                      "contact-poisoned spellbook", KILLED_BY_AN);
++        {
++            int pdmg = Poison_resistance ? rn1(2, 1) : rn1(4, 3); /* PRNG args */
++            int pextra = rnd(Poison_resistance ? 6 : 10);        /* in order  */
++            poison_strdmg(pdmg, pextra,
++                          "contact-poisoned spellbook", KILLED_BY_AN);
++        }
+         bp->in_use = was_in_use;
+         break;
+     case 6:
+diff -u a/src/trap.c b/src/trap.c
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -1520,7 +1520,11 @@
+             if (wearing_iron_shoes(mtmp))
+                 pline("%s protects your leg.", Yname2(uarmf));
+             else {
+-                set_wounded_legs(rn2(2) ? RIGHT_SIDE : LEFT_SIDE, rn1(10, 10));
++                {
++                    long wlside = rn2(2) ? RIGHT_SIDE : LEFT_SIDE; /* PRNG args */
++                    int wldur = rn1(10, 10);                       /* in order  */
++                    set_wounded_legs(wlside, wldur);
++                }
+                 losehp(Maybe_Half_Phys(dmg), "bear trap", KILLED_BY_AN);
+             }
+         }
+diff -u a/src/uhitm.c b/src/uhitm.c
+--- a/src/uhitm.c
++++ b/src/uhitm.c
+@@ -5269,7 +5269,7 @@
+ {
+     char magrbuf[BUFSZ], mdefbuf[BUFSZ];
+     struct obj *otmp;
+-    const char *knockedhow;
++    const char *knockedhow, *knockforce, *knocknoun;
+     coordxy dx, dy, defx, defy;
+     int knockdistance = rn2(3) ? 1 : 2; /* 67%: 1 step, 33%: 2 steps */
+     int chance = 6; /* 1/6 chance of attack knocking back a monster */
+@@ -5385,9 +5385,12 @@
+          * mhitu: The red dragon knocks you back with a forceful blow!
+          * mhitm: The fire giant knocks the gnome back with a forceful strike!
+          */
++        knockforce = rn2(2) ? "forceful" : "powerful";
++        knocknoun = rn2(2) ? "blow" : "strike";
++        /* rn2 arguments in source order: C leaves argument order unspecified. */
+         pline("%s %s %s %s with a %s %s!",
+               magrbuf, vtense(magrbuf, "knock"), mdefbuf, knockedhow,
+-              rn2(2) ? "forceful" : "powerful", rn2(2) ? "blow" : "strike");
++              knockforce, knocknoun);
+     } else if (u_agr) {
+         /* hero knocks unseen foe back; noticed by touch */
+         You_feel("%s be knocked %s!", some_mon_nam(mdef), knockedhow);
+@@ -6047,9 +6050,12 @@
+                         /* [it's the hero who should be getting paralyzed
+                            and isn't; this message describes the monster's
+                            reaction rather than the hero's escape] */
+-                        pline("%s looks %s%s.", Monnam(mon),
+-                              !rn2(2) ? "" : "rather ",
+-                              !rn2(2) ? "numb" : "stupefied");
++                        {
++                            const char *s1 = !rn2(2) ? "" : "rather "; /* in order */
++                            const char *s2 = !rn2(2) ? "numb" : "stupefied";
++                            /* PRNG flavor arguments in source order */
++                            pline("%s looks %s%s.", Monnam(mon), s1, s2);
++                        }
+                     } else if (Free_action) {
+                         You("momentarily stiffen under %s gaze!",
+                             s_suffix(mon_nam(mon)));

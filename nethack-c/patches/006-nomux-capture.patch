@@ -1,6 +1,30 @@
-diff -urN -x *.bak a/include/unixconf.h b/include/unixconf.h
---- a/include/unixconf.h	2026-05-03 00:39:35
-+++ b/include/unixconf.h	2026-05-04 07:40:24
+NOMUX capture: the recorder writes the 24x80 terminal it would show, and the
+cursor, at every input boundary (OSC 7777 markers on stdout when
+NOMUX_MARKERS=1), in place of a terminal multiplexer.
+
+ALSO mirror tty_askname's backspace handler into the NOMUX shadow buffer.
+
+The backspace handler in tty_askname() (NetHack's name-prompt loop)
+emits the standard \b/space/\b erase sequence directly via
+putchar(). Those raw control characters bypass nomux_putch (which
+ignores ch < 32), so the shadow buffer is left with the pre-erase
+character in place AND ttyDisplay->curx isn't decremented on UNIX.
+The next typed character lands one column past where the user
+expects it, and the misalignment persists for the rest of the prompt.
+
+Without this fix, recording a session that types its name at
+chargen (e.g. "touriss<BS>to<ENTER>") shows "tourisst" / "tourissto"
+in the captured screens even though the in-game name buffer
+correctly reads "touristo".
+
+ALSO wait for the key after early messages (getret) when the recorder drives
+the game through a pipe under NOMUX_MARKERS, as a terminal would; end raw
+mode when the game clears the screen, and keep the cursor where raw output
+left it once the windows are gone.
+
+diff -u a/include/unixconf.h b/include/unixconf.h
+--- a/include/unixconf.h
++++ b/include/unixconf.h
 @@ -114,7 +114,7 @@
   */
  /* #define TIMED_DELAY */ /* usleep() */
@@ -10,10 +34,10 @@ diff -urN -x *.bak a/include/unixconf.h b/include/unixconf.h
  #define TIMED_DELAY
  #endif
  
-diff -urN -x *.bak a/include/wintty.h b/include/wintty.h
---- a/include/wintty.h	2026-05-03 00:39:35
-+++ b/include/wintty.h	2026-05-04 07:40:24
-@@ -5,6 +5,30 @@
+diff -u a/include/wintty.h b/include/wintty.h
+--- a/include/wintty.h
++++ b/include/wintty.h
+@@ -5,6 +5,31 @@
  #ifndef WINTTY_H
  #define WINTTY_H
  
@@ -45,9 +69,9 @@ diff -urN -x *.bak a/include/wintty.h b/include/wintty.h
  #ifndef WINDOW_STRUCTS
  #define WINDOW_STRUCTS
  
-diff -urN -x *.bak a/src/end.c b/src/end.c
---- a/src/end.c	2026-05-04 07:41:44
-+++ b/src/end.c	2026-05-04 07:40:24
+diff -u a/src/end.c b/src/end.c
+--- a/src/end.c
++++ b/src/end.c
 @@ -6,6 +6,7 @@
  #define NEED_VARARGS /* comment line for pre-compiled headers */
  
@@ -56,11 +80,10 @@ diff -urN -x *.bak a/src/end.c b/src/end.c
  #ifndef NO_SIGNAL
  #include <signal.h>
  #endif
-@@ -1675,6 +1676,18 @@
- nh_terminate(int status)
+@@ -1679,6 +1680,18 @@
  {
      program_state.in_moveloop = 0; /* won't be returning to normal play */
-+
+ 
 +#ifdef NOMUX_CAPTURE
 +    /* Issue #460: capture the final post-topten screen state once,
 +     * deterministically, before tearing down. nomux_raw_emit no longer
@@ -72,12 +95,62 @@ diff -urN -x *.bak a/src/end.c b/src/end.c
 +     * advance. See termcap.c nomux_raw_emit for the matching comment. */
 +    nomux_capture_write_input_boundary();
 +#endif
- 
++
      l_nhcore_call(NHCORE_GAME_EXIT);
- #ifdef MACOS9
-diff -urN -x *.bak a/sys/unix/unixunix.c b/sys/unix/unixunix.c
---- a/sys/unix/unixunix.c	2026-05-03 00:39:35
-+++ b/sys/unix/unixunix.c	2026-05-04 07:52:09
+     /* don't bother to try to release memory if we're in panic mode, to
+        avoid trouble in case that happens to be due to memory problems */
+diff -u a/sys/share/unixtty.c b/sys/share/unixtty.c
+--- a/sys/share/unixtty.c
++++ b/sys/share/unixtty.c
+@@ -198,8 +198,11 @@
+ static void
+ setctty(void)
+ {
+-    if (STTY(&curttyb) < 0 || STTY2(&curttyb2) < 0)
++    if (STTY(&curttyb) < 0 || STTY2(&curttyb2) < 0) {
++        /* Silent when running under NOMUX_MARKERS (no controlling tty). */
++        if (!getenv("NOMUX_MARKERS"))
+         perror("NetHack (setctty)");
++    }
+ }
+ 
+ /*
+@@ -210,8 +213,19 @@
+ void
+ gettty(void)
+ {
+-    if (GTTY(&inittyb) < 0 || GTTY2(&inittyb2) < 0)
++    if (GTTY(&inittyb) < 0 || GTTY2(&inittyb2) < 0) {
++        if (!getenv("NOMUX_MARKERS"))
+         perror("NetHack (gettty)");
++    }
++    if (getenv("NOMUX_MARKERS")) {
++        /* Without a real tty the GTTY ioctls leave inittyb zeroed.
++         * Synthesize the conventional terminal control characters so
++         * getline.c sees the same erase_char/kill_char as a recording
++         * captured under tmux: \177 (DEL) for erase, ^U for kill. */
++        inittyb.erase_sym = '\177';
++        inittyb.kill_sym  = '\025';
++        inittyb2.intr_sym = '\003';
++    }
+     curttyb = inittyb;
+     curttyb2 = inittyb2;
+     ospeed = OSPEED(inittyb);
+@@ -238,8 +252,10 @@
+ #endif
+     if (s)
+         raw_print(s);
+-    if (STTY(&inittyb) < 0 || STTY2(&inittyb2) < 0)
++    if (STTY(&inittyb) < 0 || STTY2(&inittyb2) < 0) {
++        if (!getenv("NOMUX_MARKERS"))
+         perror("NetHack (settty)");
++    }
+     iflags.echo = (inittyb.echoflgs & ECHO) ? ON : OFF;
+     iflags.cbreak = (CBRKON(inittyb.cbrkflgs & CBRKMASK)) ? ON : OFF;
+     curttyb.inputflags |= STRIPHI;
+diff -u a/sys/unix/unixunix.c b/sys/unix/unixunix.c
+--- a/sys/unix/unixunix.c
++++ b/sys/unix/unixunix.c
 @@ -118,7 +118,7 @@
       */
      /* added check for window-system type -dlc */
@@ -87,10 +160,10 @@ diff -urN -x *.bak a/sys/unix/unixunix.c b/sys/unix/unixunix.c
              error("You must play from a terminal.");
  #endif
  
-diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
---- a/win/tty/termcap.c	2026-05-03 00:39:35
-+++ b/win/tty/termcap.c	2026-05-04 07:41:00
-@@ -634,7 +634,314 @@
+diff -u a/win/tty/termcap.c b/win/tty/termcap.c
+--- a/win/tty/termcap.c
++++ b/win/tty/termcap.c
+@@ -645,6 +645,352 @@
      return putchar(c);
  }
  
@@ -159,7 +232,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
 +/* Called for intermediate animation frames: zap beams, hurtle/knockback
 + * steps, thrown-object trajectories, etc.  Bumps the per-animation id
 + * but NOT the input-boundary SEQ. */
- void
++void
 +nomux_capture_write_screen(void)
 +{
 +    nomux_anim_id++;
@@ -336,6 +409,11 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
 +static int nomux_raw_active = 0;
 +static int nomux_raw_row = 0;
 +static int nomux_raw_col = 0;
++/* Where raw output left the cursor when raw mode was last reset: the
++ * terminal cursor after the windows are gone and nothing else prints
++ * (the final capture after "Be seeing you..."). */
++static int nomux_raw_last_row = 0;
++static int nomux_raw_last_col = 0;
 +
 +void nomux_enter_raw_mode(void) {
 +    nomux_raw_active = 1;
@@ -348,6 +426,10 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
 +}
 +
 +void nomux_reset_raw_mode(void) {
++    if (nomux_raw_active) {
++        nomux_raw_last_row = nomux_raw_row;
++        nomux_raw_last_col = nomux_raw_col;
++    }
 +    nomux_raw_active = 0;
 +    nomux_raw_row = 0;
 +    nomux_raw_col = 0;
@@ -426,16 +508,15 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
 +        *cy = nomux_raw_row;
 +        return;
 +    }
-+    *cx = ttyDisplay ? ttyDisplay->curx : 0;
-+    *cy = ttyDisplay ? ttyDisplay->cury : 0;
++    *cx = ttyDisplay ? ttyDisplay->curx : nomux_raw_last_col;
++    *cy = ttyDisplay ? ttyDisplay->cury : nomux_raw_last_row;
 +}
 +#endif /* NOMUX_CAPTURE */
 +
-+void
+ void
  xputs(const char *s)
  {
- #ifndef TERMLIB
-@@ -649,6 +956,9 @@
+@@ -660,6 +1006,9 @@
  {
      if (CE) {
          xputs(CE);
@@ -445,17 +526,21 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
      } else { /* no-CE fix - free after Harold Rynes */
          int cx = ttyDisplay->curx + 1;
  
-@@ -673,6 +983,9 @@
+@@ -684,6 +1033,13 @@
          xputs(CL);
          home();
          /* set remembered data to all spaces */
 +#ifdef NOMUX_CAPTURE
 +        nomux_clear_screen();
++        /* The game has taken the screen: raw output printed before the
++         * windows were up (configuration-file errors) is over, and the
++         * cursor is the windows' again. */
++        nomux_reset_raw_mode();
 +#endif
          erase_tty_screen();
      }
  }
-@@ -760,6 +1073,9 @@
+@@ -771,6 +1127,9 @@
  void
  graph_on(void)
  {
@@ -465,7 +550,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
      if (AS)
          xputs(AS);
  }
-@@ -767,6 +1083,9 @@
+@@ -778,6 +1137,9 @@
  void
  graph_off(void)
  {
@@ -475,7 +560,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
      if (AE)
          xputs(AE);
  }
-@@ -793,8 +1112,29 @@
+@@ -804,8 +1166,29 @@
  #if defined(MICRO)
      int i;
  #endif
@@ -506,7 +591,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
  #ifdef TIMED_DELAY
      if (flags.nap) {
          (void) fflush(stdout);
-@@ -840,6 +1180,9 @@
+@@ -851,6 +1234,9 @@
  {
      if (nh_CD) {
          xputs(nh_CD);
@@ -516,7 +601,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
      } else {
          int cy = ttyDisplay->cury + 1;
  
-@@ -1431,6 +1774,9 @@
+@@ -1466,6 +1852,9 @@
  term_start_attr(int attr)
  {
      if (attr) {
@@ -526,7 +611,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
          const char *astr = s_atr2str(attr);
  
          if (astr && *astr)
-@@ -1442,6 +1788,9 @@
+@@ -1477,6 +1866,9 @@
  term_end_attr(int attr)
  {
      if (attr) {
@@ -536,7 +621,7 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
          const char *astr = e_atr2str(attr);
  
          if (astr && *astr)
-@@ -1474,11 +1823,18 @@
+@@ -1509,11 +1901,18 @@
  term_end_color(void)
  {
      xputs(nh_HE);
@@ -555,10 +640,10 @@ diff -urN -x *.bak a/win/tty/termcap.c b/win/tty/termcap.c
      if (color == NO_COLOR)
          xputs(nh_HE); /* inline term_end_color() */
      else if (color < CLR_MAX && hilites[color] && *hilites[color])
-diff -urN -x *.bak a/win/tty/topl.c b/win/tty/topl.c
---- a/win/tty/topl.c	2026-05-03 00:39:35
-+++ b/win/tty/topl.c	2026-05-04 07:40:24
-@@ -341,6 +341,14 @@
+diff -u a/win/tty/topl.c b/win/tty/topl.c
+--- a/win/tty/topl.c
++++ b/win/tty/topl.c
+@@ -344,6 +344,14 @@
  #ifndef WIN32CON
      (void) putchar(c);
  #endif
@@ -573,267 +658,10 @@ diff -urN -x *.bak a/win/tty/topl.c b/win/tty/topl.c
  }
  
  void
-diff -urN -x *.bak a/win/tty/wintty.c b/win/tty/wintty.c
---- a/win/tty/wintty.c	2026-05-03 00:39:35
-+++ b/win/tty/wintty.c	2026-05-04 07:40:24
-@@ -737,6 +737,10 @@
- #else
-                 (void) putchar(c);
- #endif
-+#ifdef NOMUX_CAPTURE
-+                nomux_putch(c);
-+                ttyDisplay->curx++;
-+#endif
-                 svp.plname[ct++] = c;
- #ifdef WIN32CON
-                 ttyDisplay->curx++;
-@@ -814,6 +814,14 @@
-     tty_suspend_nhwindows(str);
-+#ifdef NOMUX_CAPTURE
-+    /* Raw output during suspend belongs to the teardown message stream.
-+     * Do not let its shadow row counter leak into later post-window raw
-+     * output such as topten.  The next raw_print will enter raw mode and
-+     * clear the shadow at that actual terminal boundary. */
-+    nomux_reset_raw_mode();
-+#endif
-     /*
-      * Disable windows to avoid calls to window routines.
-      */
-@@ -1164,6 +1168,9 @@
-     if (flags.standout)
-         standoutbeg();
-     xputs(prompt);
-+#ifdef NOMUX_CAPTURE
-+    { int save_cx = ttyDisplay->curx; const char *np; for (np = prompt; *np; np++) { nomux_putch(*np); ttyDisplay->curx++; } ttyDisplay->curx = save_cx; }
-+#endif
-     ttyDisplay->curx += strlen(prompt);
-     if (flags.standout)
-         standoutend();
-@@ -1187,6 +1194,9 @@
-     if (item->color != NO_COLOR)
-         term_start_color(item->color);
-     (void) putchar(ch);
-+#ifdef NOMUX_CAPTURE
-+    nomux_putch(ch);
-+#endif
-     ttyDisplay->curx++;
-     if (item->color != NO_COLOR)
-         term_end_color();
-@@ -1468,6 +1478,9 @@
-                         if (n == 2 && curr->identifier.a_void != 0
-                             && curr->selected) {
-                             char c = (curr->count == -1L) ? '*' : '#';
-+#ifdef NOMUX_CAPTURE
-+                            { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(c); ttyDisplay->curx = svx; }
-+#endif
- 
-                             /* all selected: '*' vs count selected: '#' */
-                             (void) putchar(c);
-@@ -1480,9 +1493,15 @@
-                                and requires referencing the cursor location */
-                             toggle_menu_attr(TRUE, gcolor, ATR_NONE);
-                             (void) putchar(curr->glyphinfo.ttychar);
-+#ifdef NOMUX_CAPTURE
-+                            { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(curr->glyphinfo.ttychar); ttyDisplay->curx = svx; }
-+#endif
-                             toggle_menu_attr(FALSE, gcolor, ATR_NONE);
-                         } else {
-                             (void) putchar(*cp);
-+#ifdef NOMUX_CAPTURE
-+                            { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(*cp); ttyDisplay->curx = svx; }
-+#endif
-                         }
-                     } /* for *cp */
-                     if (n > attr_n && (color != NO_COLOR || attr != ATR_NONE))
-@@ -1802,6 +1821,9 @@
-             attr = cw->data[i][0] - 1;
-             if (cw->offx) {
-                 (void) putchar(' ');
-+#ifdef NOMUX_CAPTURE
-+                nomux_putch(' ');
-+#endif
-                 ++ttyDisplay->curx;
-             }
-             term_start_attr(attr);
-@@ -1825,10 +1847,16 @@
-                         end_glyphout();
-                     } else {
-                         (void) putchar(*cp);
-+#ifdef NOMUX_CAPTURE
-+                        { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(*cp); ttyDisplay->curx = svx; }
-+#endif
-                     }
-                     linestart = FALSE;
-                 } else {
-                     (void) putchar(*cp);
-+#ifdef NOMUX_CAPTURE
-+                    { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(*cp); ttyDisplay->curx = svx; }
-+#endif
-                 }
-             }
-             term_end_attr(attr);
-@@ -2180,6 +2208,9 @@
-     case NHW_BASE:
-         tty_curs(window, x, y);
-         (void) putchar(ch);
-+#ifdef NOMUX_CAPTURE
-+        nomux_putch(ch);
-+#endif
-         ttyDisplay->curx++;
-         cw->curx++;
-         break;
-@@ -2338,6 +2369,9 @@
-         term_start_attr(attr);
-         while (*str && (int) ttyDisplay->curx < (int) ttyDisplay->cols - 1) {
-             (void) putchar(*str);
-+#ifdef NOMUX_CAPTURE
-+            nomux_putch(*str);
-+#endif
-             str++;
-             ttyDisplay->curx++;
-         }
-@@ -2355,6 +2389,9 @@
-                 tty_curs(window, cw->curx + 1, cw->cury);
-             }
-             (void) putchar(*str);
-+#ifdef NOMUX_CAPTURE
-+            nomux_putch(*str);
-+#endif
-             str++;
-             ttyDisplay->curx++;
-         }
-@@ -3786,6 +3823,10 @@
-     console_g_putch(in_ch);
-     nhUse(ch);
- #endif /* WIN32CON */
-+#ifdef NOMUX_CAPTURE
-+    /* Strip high bit for DEC graphics, matching putchar(ch ^ 0x80) */
-+    nomux_putch((int)(unsigned char)((ch & 0x80) ? (ch ^ 0x80) : ch));
-+#endif
-     return;
- }
- 
-@@ -4015,6 +4056,9 @@
-     puts(str);
-     (void) fflush(stdout);
- #endif
-+#ifdef NOMUX_CAPTURE
-+    nomux_raw_emit(str, 0);
-+#endif
- }
- 
- void
-@@ -4039,6 +4083,9 @@
-     puts("");
-     (void) fflush(stdout);
- #endif
-+#ifdef NOMUX_CAPTURE
-+    nomux_raw_emit(str, 1);
-+#endif
- }
- 
- int
-@@ -4057,6 +4104,9 @@
-     print_vt_code1(AVTC_INLINE_SYNC);
-     term_curs_set(1);
-     (void) fflush(stdout);
-+#ifdef NOMUX_CAPTURE
-+    nomux_capture_write_input_boundary();
-+#endif
-     /* Note: if raw_print() and wait_synch() get called to report terminal
-      * initialization problems, then wins[] and ttyDisplay might not be
-      * available yet.  Such problems will probably be fatal before we get
-@@ -4129,6 +4179,9 @@
-     HUPSKIP_RESULT('\033');
- #if defined(WIN32CON)
-     (void) fflush(stdout);
-+#ifdef NOMUX_CAPTURE
-+    nomux_capture_write_input_boundary();
-+#endif
-     /* Note: if raw_print() and wait_synch() get called to report terminal
-      * initialization problems, then wins[] and ttyDisplay might not be
-      * available yet.  Such problems will probably be fatal before we get
-@@ -4822,6 +4875,9 @@
-             n = i + x;
-             if (n < ncols && *text) {
-                 (void) putchar(*text);
-+#ifdef NOMUX_CAPTURE
-+                nomux_putch(*text);
-+#endif
-                 ttyDisplay->curx++;
-                 cw->curx++;
-                 cw->data[y][n - 1] = *text;
-diff -urN -x *.bak a/sys/share/unixtty.c b/sys/share/unixtty.c
---- a/sys/share/unixtty.c	2026-05-03 00:39:35
-+++ b/sys/share/unixtty.c	2026-05-04 09:00:00
-@@ -198,8 +198,11 @@
- static void
- setctty(void)
- {
--    if (STTY(&curttyb) < 0 || STTY2(&curttyb2) < 0)
-+    if (STTY(&curttyb) < 0 || STTY2(&curttyb2) < 0) {
-+        /* Silent when running under NOMUX_MARKERS (no controlling tty). */
-+        if (!getenv("NOMUX_MARKERS"))
-         perror("NetHack (setctty)");
-+    }
- }
- 
- /*
-@@ -210,8 +213,18 @@
- void
- gettty(void)
- {
--    if (GTTY(&inittyb) < 0 || GTTY2(&inittyb2) < 0)
-+    if (GTTY(&inittyb) < 0 || GTTY2(&inittyb2) < 0) {
-+        if (!getenv("NOMUX_MARKERS"))
-         perror("NetHack (gettty)");
-+    }
-+    if (getenv("NOMUX_MARKERS")) {
-+        /* Without a real tty the GTTY ioctls leave inittyb zeroed.
-+         * Synthesize the conventional terminal control characters so
-+         * getline.c sees the same erase_char/kill_char as a recording
-+         * captured under tmux: \177 (DEL) for erase, ^U for kill. */
-+        inittyb.erase_sym = '\177';
-+        inittyb.kill_sym  = '\025';
-+        inittyb2.intr_sym = '\003';
-+    }
-     curttyb = inittyb;
-     curttyb2 = inittyb2;
-     ospeed = OSPEED(inittyb);
-@@ -238,8 +243,10 @@
- #endif
-     if (s)
-         raw_print(s);
--    if (STTY(&inittyb) < 0 || STTY2(&inittyb2) < 0)
-+    if (STTY(&inittyb) < 0 || STTY2(&inittyb2) < 0) {
-+        if (!getenv("NOMUX_MARKERS"))
-         perror("NetHack (settty)");
-+    }
-     iflags.echo = (inittyb.echoflgs & ECHO) ? ON : OFF;
-     iflags.cbreak = (CBRKON(inittyb.cbrkflgs & CBRKMASK)) ? ON : OFF;
-     curttyb.inputflags |= STRIPHI;
-
-
-ALSO mirror tty_askname's backspace handler into the NOMUX shadow buffer.
-
-The backspace handler in tty_askname() (NetHack's name-prompt loop)
-emits the standard \b/space/\b erase sequence directly via
-putchar(). Those raw control characters bypass nomux_putch (which
-ignores ch < 32), so the shadow buffer is left with the pre-erase
-character in place AND ttyDisplay->curx isn't decremented on UNIX.
-The next typed character lands one column past where the user
-expects it, and the misalignment persists for the rest of the prompt.
-
-Without this fix, recording a session that types its name at
-chargen (e.g. "touriss<BS>to<ENTER>") shows "tourisst" / "tourissto"
-in the captured screens even though the in-game name buffer
-correctly reads "touristo".
-
-diff -urN -x *.bak a/win/tty/wintty.c b/win/tty/wintty.c
+diff -u a/win/tty/wintty.c b/win/tty/wintty.c
 --- a/win/tty/wintty.c
 +++ b/win/tty/wintty.c
-@@ -716,6 +716,25 @@
-                     (void) putchar('\b');
+@@ -715,6 +715,26 @@
                      (void) putchar(' ');
                      (void) putchar('\b');
  #endif
@@ -860,3 +688,206 @@ diff -urN -x *.bak a/win/tty/wintty.c b/win/tty/wintty.c
                  }
                  continue;
              }
+@@ -738,6 +758,10 @@
+ #else
+                 (void) putchar(c);
+ #endif
++#ifdef NOMUX_CAPTURE
++                nomux_putch(c);
++                ttyDisplay->curx++;
++#endif
+                 svp.plname[ct++] = c;
+ #ifdef WIN32CON
+                 ttyDisplay->curx++;
+@@ -767,7 +791,12 @@
+ #if defined(MICRO) || defined(WIN32CON)
+     getreturn("to continue");
+ #else
+-    if (!isatty(STDIN_FILENO) || program_state.early_options)
++    /* Under NOMUX_MARKERS the recorder drives the game through a pipe
++     * in place of a terminal; wait for the key as a terminal player would
++     * (the "Hit space to continue" after early messages such as
++     * configuration-file errors). */
++    if ((!isatty(STDIN_FILENO) && !getenv("NOMUX_MARKERS"))
++        || program_state.early_options)
+         return;
+     HUPSKIP();
+     xputs("\n");
+@@ -815,6 +844,13 @@
+     winid i;
+ 
+     tty_suspend_nhwindows(str);
++#ifdef NOMUX_CAPTURE
++    /* Raw output during suspend belongs to the teardown message stream.
++     * Do not let its shadow row counter leak into later post-window raw
++     * output such as topten.  The next raw_print will enter raw mode and
++     * clear the shadow at that actual terminal boundary. */
++    nomux_reset_raw_mode();
++#endif
+     /*
+      * Disable windows to avoid calls to window routines.
+      */
+@@ -1167,6 +1203,9 @@
+     if (flags.standout)
+         standoutbeg();
+     xputs(prompt);
++#ifdef NOMUX_CAPTURE
++    { int save_cx = ttyDisplay->curx; const char *np; for (np = prompt; *np; np++) { nomux_putch(*np); ttyDisplay->curx++; } ttyDisplay->curx = save_cx; }
++#endif
+     ttyDisplay->curx += strlen(prompt);
+     if (flags.standout)
+         standoutend();
+@@ -1190,6 +1229,9 @@
+     if (item->color != NO_COLOR)
+         term_start_color(item->color);
+     (void) putchar(ch);
++#ifdef NOMUX_CAPTURE
++    nomux_putch(ch);
++#endif
+     ttyDisplay->curx++;
+     if (item->color != NO_COLOR)
+         term_end_color();
+@@ -1471,6 +1513,9 @@
+                         if (n == 2 && curr->identifier.a_void != 0
+                             && curr->selected) {
+                             char c = (curr->count == -1L) ? '*' : '#';
++#ifdef NOMUX_CAPTURE
++                            { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(c); ttyDisplay->curx = svx; }
++#endif
+ 
+                             /* all selected: '*' vs count selected: '#' */
+                             (void) putchar(c);
+@@ -1483,9 +1528,15 @@
+                                and requires referencing the cursor location */
+                             toggle_menu_attr(TRUE, gcolor, ATR_NONE);
+                             (void) putchar(curr->glyphinfo.ttychar);
++#ifdef NOMUX_CAPTURE
++                            { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(curr->glyphinfo.ttychar); ttyDisplay->curx = svx; }
++#endif
+                             toggle_menu_attr(FALSE, gcolor, ATR_NONE);
+                         } else {
+                             (void) putchar(*cp);
++#ifdef NOMUX_CAPTURE
++                            { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(*cp); ttyDisplay->curx = svx; }
++#endif
+                         }
+                     } /* for *cp */
+                     if (n > attr_n && (color != NO_COLOR || attr != ATR_NONE))
+@@ -1805,6 +1856,9 @@
+             attr = cw->data[i][0] - 1;
+             if (cw->offx) {
+                 (void) putchar(' ');
++#ifdef NOMUX_CAPTURE
++                nomux_putch(' ');
++#endif
+                 ++ttyDisplay->curx;
+             }
+             term_start_attr(attr);
+@@ -1828,10 +1882,16 @@
+                         end_glyphout();
+                     } else {
+                         (void) putchar(*cp);
++#ifdef NOMUX_CAPTURE
++                        { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(*cp); ttyDisplay->curx = svx; }
++#endif
+                     }
+                     linestart = FALSE;
+                 } else {
+                     (void) putchar(*cp);
++#ifdef NOMUX_CAPTURE
++                    { int svx = ttyDisplay->curx; ttyDisplay->curx--; nomux_putch(*cp); ttyDisplay->curx = svx; }
++#endif
+                 }
+             }
+             term_end_attr(attr);
+@@ -2183,6 +2243,9 @@
+     case NHW_BASE:
+         tty_curs(window, x, y);
+         (void) putchar(ch);
++#ifdef NOMUX_CAPTURE
++        nomux_putch(ch);
++#endif
+         ttyDisplay->curx++;
+         cw->curx++;
+         break;
+@@ -2341,6 +2404,9 @@
+         term_start_attr(attr);
+         while (*str && (int) ttyDisplay->curx < (int) ttyDisplay->cols - 1) {
+             (void) putchar(*str);
++#ifdef NOMUX_CAPTURE
++            nomux_putch(*str);
++#endif
+             str++;
+             ttyDisplay->curx++;
+         }
+@@ -2358,6 +2424,9 @@
+                 tty_curs(window, cw->curx + 1, cw->cury);
+             }
+             (void) putchar(*str);
++#ifdef NOMUX_CAPTURE
++            nomux_putch(*str);
++#endif
+             str++;
+             ttyDisplay->curx++;
+         }
+@@ -3789,6 +3858,10 @@
+     console_g_putch(in_ch);
+     nhUse(ch);
+ #endif /* WIN32CON */
++#ifdef NOMUX_CAPTURE
++    /* Strip high bit for DEC graphics, matching putchar(ch ^ 0x80) */
++    nomux_putch((int)(unsigned char)((ch & 0x80) ? (ch ^ 0x80) : ch));
++#endif
+     return;
+ }
+ 
+@@ -4017,6 +4090,9 @@
+     puts(str);
+     (void) fflush(stdout);
+ #endif
++#ifdef NOMUX_CAPTURE
++    nomux_raw_emit(str, 0);
++#endif
+ }
+ 
+ void
+@@ -4041,6 +4117,9 @@
+     puts("");
+     (void) fflush(stdout);
+ #endif
++#ifdef NOMUX_CAPTURE
++    nomux_raw_emit(str, 1);
++#endif
+ }
+ 
+ int
+@@ -4059,6 +4138,9 @@
+     print_vt_code1(AVTC_INLINE_SYNC);
+     term_curs_set(1);
+     (void) fflush(stdout);
++#ifdef NOMUX_CAPTURE
++    nomux_capture_write_input_boundary();
++#endif
+     /* Note: if raw_print() and wait_synch() get called to report terminal
+      * initialization problems, then wins[] and ttyDisplay might not be
+      * available yet.  Such problems will probably be fatal before we get
+@@ -4131,6 +4213,9 @@
+     HUPSKIP_RESULT('\033');
+ #if defined(WIN32CON)
+     (void) fflush(stdout);
++#ifdef NOMUX_CAPTURE
++    nomux_capture_write_input_boundary();
++#endif
+     /* Note: if raw_print() and wait_synch() get called to report terminal
+      * initialization problems, then wins[] and ttyDisplay might not be
+      * available yet.  Such problems will probably be fatal before we get
+@@ -4827,6 +4912,9 @@
+             n = i + x;
+             if (n < ncols && *text) {
+                 (void) putchar(*text);
++#ifdef NOMUX_CAPTURE
++                nomux_putch(*text);
++#endif
+                 ttyDisplay->curx++;
+                 cw->curx++;
+                 cw->data[y][n - 1] = *text;

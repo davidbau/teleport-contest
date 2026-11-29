@@ -1,0 +1,86 @@
+{
+  "format": "nethack-livesnap-derivation-registry-1",
+  "schemaVersion": 1,
+  "order": [
+    "ruleset-static-tables",
+    "semantic-projections",
+    "identity-registries",
+    "ownership-links",
+    "ordered-chains",
+    "object-class-from-type",
+    "monster-template-from-species",
+    "level-occupancy-indexes",
+    "room-links",
+    "timer-and-light-target-links",
+    "dungeon-level-anchors",
+    "vision-and-lighting",
+    "presentation"
+  ],
+  "derivations": {
+    "ruleset-static-tables": {
+      "inputs": ["Ruleset", "StaticOverlays", "PlayerIdentity.role"],
+      "outputs": ["runtime object definitions", "runtime monster definitions", "artifact definitions", "Priest Light spell uses the clerical school"],
+      "rng": "forbidden"
+    },
+    "semantic-projections": {
+      "inputs": ["closed semantic records and their ruleset-selected tagged unions", "PlayerIdentity.role and HeroEquipment.armor", "GameplayFlags.directionKeyLayout, restOnSpace, commandBindings and commandAutocompletions"],
+      "outputs": ["redundant counts", "presence flags", "numeric adapter aliases", "placement-selected source bitfields", "region bounding boxes and roster capacities", "Monk body-armor penalty from restored role and equipped armor", "command behavior from ruleset defaults, then direction layout and restOnSpace, then saved binding and autocomplete overrides"],
+      "rng": "forbidden"
+    },
+    "identity-registries": {
+      "inputs": ["all identity-keyed maps"],
+      "outputs": ["kind-specific ID lookup indexes"],
+      "rng": "forbidden"
+    },
+    "ownership-links": {
+      "inputs": ["Object.placement", "owner-local ID arrays"],
+      "outputs": ["carrier/container/back-reference aliases"],
+      "rng": "forbidden"
+    },
+    "ordered-chains": {
+      "inputs": ["all LevelOrdering and GlobalOrdering arrays", "Hero.inventory", "Monster.inventory", "Object.contents"],
+      "outputs": ["implementation iteration links"],
+      "rng": "forbidden"
+    },
+    "object-class-from-type": {
+      "inputs": ["Object.type", "ruleset object registry"],
+      "outputs": ["object class alias"],
+      "rng": "forbidden"
+    },
+    "monster-template-from-species": {
+      "inputs": ["Monster.species", "ruleset monster registry"],
+      "outputs": ["monster static-template alias"],
+      "rng": "forbidden"
+    },
+    "level-occupancy-indexes": {
+      "inputs": ["entity placement and positions", "LevelOrdering.piles (independent of floorObjects)", "long-worm segments", "Hero.riding.steed"],
+      "outputs": ["floor objects at each cell in saved pile order", "floor monster occupancy including worm tail segments; exclude the mounted steed and all off-map placements even if a position was retained"],
+      "rng": "forbidden"
+    },
+    "room-links": {
+      "inputs": ["rooms", "roomOrder", "Room.subrooms", "Room.resident"],
+      "outputs": ["room subroom counts and pointer/index aliases"],
+      "rng": "forbidden"
+    },
+    "timer-and-light-target-links": {
+      "inputs": ["timers", "lights", "typed targets", "global orders"],
+      "outputs": ["runtime target handles and derived per-level indexes"],
+      "rng": "forbidden"
+    },
+    "dungeon-level-anchors": {
+      "inputs": ["DungeonState"],
+      "outputs": ["named level-address aliases"],
+      "rng": "forbidden"
+    },
+    "vision-and-lighting": {
+      "inputs": ["map", "hero state", "monsters", "light sources", "regions"],
+      "outputs": ["could-see arrays", "visibility arrays", "lighting caches"],
+      "rng": "forbidden"
+    },
+    "presentation": {
+      "inputs": ["semantic state", "HistoryState (message history and pending message)", "saved presentation document when present, including messageWindow, mapWindow, displayOptions, drawnGlyphs and statusTimeShown"],
+      "outputs": ["renderer buffers", "terminal windows", "status caches"],
+      "rng": "forbidden during import; later gameplay rendering uses the restored display stream only where the ruleset calls for it"
+    }
+  }
+}

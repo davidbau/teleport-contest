@@ -1,0 +1,14 @@
+diff --git a/include/global.h b/include/global.h
+--- a/include/global.h
++++ b/include/global.h
+@@ -189,6 +189,10 @@ typedef uchar nhsym;
+ #endif
+ 
+ /* Displayable name of this port; don't redefine if defined in *conf.h */
++/* Pin the reference build's port name, so the version banner ('V', the
++   copyright lines) reads "Teleport NetHack ..." on every build host.  The
++   #ifndef PORT_ID block below then skips the per-OS names. */
++#define PORT_ID "Teleport"
+ #ifndef PORT_ID
+ #ifdef AMIGA
+ #define PORT_ID "Amiga"

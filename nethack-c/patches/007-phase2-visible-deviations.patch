@@ -1,0 +1,165 @@
+Four small, deliberate differences from upstream that a player can see.
+The Phase II reference recordings are made on a build with them, so a
+recorder built without them would differ from the reference on these
+screens.  Each is also described in the kit's BUGFIXES.md.
+
+- The `undo` option and the #undo / #redo extended commands.  The options
+  menu lists `undo` (on by default) instead of reporting "Unknown option
+  'undo'", and the extended-command table lists #undo and #redo.  In this
+  C build they do nothing: it keeps no history.  In a Phase II port they
+  take back moves and replay them.  Neither command is autocompleted, so
+  #u is still #untrap and #r still #ride.
+- perm_invent and perminv_mode are listed as settable options in the tty
+  options menu.  No persistent-inventory window is drawn (Unix builds
+  still compile that window out), so the 80x24 screen is unchanged.
+- The status line clears a shrinking right-indented condition under
+  statuslines:3.  Upstream leaves stale letters behind (Blind becomes
+  Blindnd when a condition shifts left).
+- A development-build shopkeeper check (shop_keeper()'s "untrustworthy
+  null shkp" debug message) is compiled out, as in release builds.  Its
+  --More-- prompts would otherwise interrupt recorded games.  It prints
+  messages only; the PRNG stream is unchanged.
+
+diff -u a/include/flag.h b/include/flag.h
+--- a/include/flag.h
++++ b/include/flag.h
+@@ -338,6 +338,8 @@
+     boolean menu_head_objsym; /* Show obj symbol in menu headings; controlled
+                                * by 'menuobjsyms' */
+     boolean menu_overlay;     /* Draw menus over the map */
++    boolean undo;             /* the undo option: ^Z, #undo and #redo take
++                               * back moves in a port that implements undo */
+     boolean menu_requested;   /* Flag for overloaded use of 'm' prefix
+                                * on some non-move commands */
+     boolean menu_tab_sep;     /* Use tabs to separate option menu fields */
+diff -u a/include/optlist.h b/include/optlist.h
+--- a/include/optlist.h
++++ b/include/optlist.h
+@@ -809,6 +809,9 @@
+     NHOPTB(tutorial, Advanced, 0, opt_out, set_in_config,
+            On, Yes, No, No, NoAlias, &flags.tutorial, Term_False,
+            "ask if you want the tutorial")
++    NHOPTB(undo, Advanced, 0, opt_out, set_in_game,
++           On, Yes, No, No, NoAlias, &iflags.undo, Term_False,
++           "^Z, #undo and #redo take back moves")
+     NHOPTB(use_darkgray, Advanced, 0, opt_out, set_in_config,
+            On, Yes, No, No, NoAlias, &iflags.wc2_darkgray, Term_False,
+            "use bold black color instead of blue")
+diff -u a/src/cmd.c b/src/cmd.c
+--- a/src/cmd.c
++++ b/src/cmd.c
+@@ -113,6 +113,8 @@
+ staticfn boolean yn_function_menu(const char *, const char *, char, char *);
+ staticfn int domouseaction(void);
+ staticfn int doterrain(void);
++staticfn int doundo(void);
++staticfn int doredo(void);
+ staticfn boolean u_have_seen_whole_selection(struct selectionvar *);
+ staticfn boolean u_have_seen_bounds_selection(struct selectionvar *);
+ staticfn boolean u_can_see_whole_selection(struct selectionvar *);
+@@ -1099,6 +1101,21 @@
+     return NULL;
+ }
+ 
++/* #undo and #redo: listed so that the extended-command table matches a
++   port that implements undo; this build keeps no history, so here they do
++   nothing.  Not autocompleted, so #u is still #untrap and #r #ride. */
++staticfn int
++doundo(void)
++{
++    return ECMD_OK;
++}
++
++staticfn int
++doredo(void)
++{
++    return ECMD_OK;
++}
++
+ /* #terrain command -- show known map, inspired by crawl's '|' command */
+ staticfn int
+ doterrain(void)
+@@ -1821,6 +1838,8 @@
+               dowieldquiver, 0, NULL },
+     { 'r',    "read", "read a scroll or spellbook",
+               doread, 0, NULL },
++    { '\0',   "redo", "take back an undo",
++              doredo, IFBURIED | GENERALCMD, NULL },
+     { C('r'), "redraw", "redraw screen",
+               doredraw, IFBURIED | GENERALCMD | CMD_INSANE, NULL },
+     { 'R',    "remove", "remove an accessory (ring, amulet, etc)",
+@@ -1918,6 +1937,8 @@
+               doturn, IFBURIED | AUTOCOMPLETE, NULL },
+     { 'X',    "twoweapon", "toggle two-weapon combat",
+               dotwoweapon, 0, NULL },
++    { '\0',   "undo", "take back the last move",
++              doundo, IFBURIED | GENERALCMD, NULL },
+     { M('u'), "untrap", "untrap something",
+               dountrap, AUTOCOMPLETE, NULL },
+     { '<',    "up", "go up a staircase",
+diff -u a/src/shk.c b/src/shk.c
+--- a/src/shk.c
++++ b/src/shk.c
+@@ -1076,17 +1076,13 @@
+             return (struct monst *) 0;
+         }
+     } else {
+-        /* NetHackJP / Upstream bugfix:
+-         * Only flag an untrustworthy null shkp if this is actually a shop room
+-         * (rmno >= ROOMOFFSET && svr.rooms[rmno - ROOMOFFSET].rtype >= SHOPBASE).
+-         * Outside of shops or in non-shop rooms, a null shkp is completely normal.
+-         */
+         if (!level_status.shkready
+             && rmno >= ROOMOFFSET
+             && svr.rooms[rmno - ROOMOFFSET].rtype >= SHOPBASE) {
+             int hmm UNUSED = 1;
+-#if (NH_DEVEL_STATUS != NH_STATUS_RELEASED \
+-     && NH_DEVEL_STATUS != NH_STATUS_POSTRELEASE)
++    /* compiled out, as in release builds: this development-build check's
++       --More--s would otherwise interrupt recorded games */
++#if 0
+          if (wizard && !gw.whitelist_shk)
+             impossible("debug: untrustworthy null shkp; level_status.shkready"
+                         " is FALSE (%d, %d, %d, %d)",
+diff -u a/win/tty/wintty.c b/win/tty/wintty.c
+--- a/win/tty/wintty.c
++++ b/win/tty/wintty.c
+@@ -98,9 +98,12 @@
+ struct window_procs tty_procs = {
+     WPID(tty),
+     (0
+-#ifdef TTY_PERM_INVENT
++     /* list perm_invent and perminv_mode in the options menu on the 80x24
++        tty.  TTY_PERM_INVENT is off on Unix (windconf.h is only #included
++        under WIN32 in global.h), so the persistent-inventory window code
++        stays compiled out: the option is listed and settable (it flips
++        iflags.perm_invent) but draws no window, leaving 80x24 intact. */
+      | WC_PERM_INVENT
+-#endif
+ #ifdef MSDOS
+      | WC_TILED_MAP | WC_ASCII_MAP
+ #endif
+@@ -5096,6 +5099,8 @@
+         HUPSKIP();
+         y = row;
+         tty_curs(WIN_STATUS, 1, y);
++        finalx[row][NOW] = 0; /* track the row's rightmost painted column
++                               * as a maximum (below) */
+         for (i = 0; (idx = fieldorder[row][i]) != BL_FLUSH; ++i) {
+             if (!status_activefields[idx])
+                 continue;
+@@ -5325,7 +5330,13 @@
+                 /* not rendered => same text as before */
+                 x += tlth;
+             }
+-            finalx[row][NOW] = x - 1;
++            /* a right-indented BL_CONDITION on the 3rd row is painted farther
++             * right than the trailing WEAPON/ARMOR fields; assigning finalx
++             * per field leaves it short of the condition, so cl_end never
++             * clears the condition's stale trailing glyphs when it shifts or
++             * shrinks (Blind -> Blindnd).  Track the largest painted column. */
++            if (x - 1 > finalx[row][NOW])
++                finalx[row][NOW] = x - 1;
+             /* reset .redraw and .dirty now that field has been rendered */
+             tty_status[NOW][idx].dirty  = FALSE;
+             tty_status[NOW][idx].redraw = FALSE;

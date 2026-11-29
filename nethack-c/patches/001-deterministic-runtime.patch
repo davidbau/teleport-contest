@@ -24,7 +24,7 @@ index 5a5287b2a..9bda4577d 100644
 +    time_t now;
      char *d, *p, y[5], mo[3], md[3], h[3], mi[3], s[3];
  
-     if (buf && strlen(buf) == 14) {
+     if (buf && strlen(buf) == NHDATELEN) {
 @@ -150,7 +157,9 @@ time_from_yyyymmddhhmmss(char *buf)
          for (k = 0; k < 2; ++k)
              *p++ = *d++;

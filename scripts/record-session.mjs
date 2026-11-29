@@ -14,7 +14,10 @@
 //   NETHACK_BINARY     path to recorder/install/games/lib/nethackdir/nethack
 //                      (defaults to nethack-c/recorder/install/...)
 //   NETHACK_INSTALL    install dir (HACKDIR / NETHACKDIR)
-//   RERECORD_TZ        timezone for the C process (default America/New_York)
+//   RERECORD_TZ        timezone for a segment with no tzOffset (default
+//                      America/New_York).  A segment with tzOffset (minutes
+//                      west of UTC, as Phase II recordings carry) is recorded
+//                      in that fixed offset, so it reproduces in any season.
 //
 // The recorder binary must be built from the patched submodule.
 // See nethack-c/build-recorder.sh.
@@ -344,6 +347,21 @@ async function ensureScorefiles(installDir) {
     }
 }
 
+// A segment that ended without saving (the recording stops mid-game) leaves
+// its lock and level files (<uid><name>.0, .1, ...) behind, and the next
+// segment would be asked "There is already a game in progress".  Remove them
+// between segments, keeping save files (save/) and bones (bon*), which a
+// later segment may restore or find.
+async function clearAbandonedGame(installDir) {
+    let entries = [];
+    try { entries = await fs.readdir(installDir); } catch {}
+    for (const name of entries) {
+        if (name.toLowerCase().startsWith('bon') || !/\.\d+$/.test(name)) continue;
+        const full = path.join(installDir, name);
+        try { if ((await fs.stat(full)).isFile()) await fs.unlink(full); } catch {}
+    }
+}
+
 async function clearStaleState(installDir) {
     const saveDir = path.join(installDir, 'save');
     try {
@@ -382,7 +400,14 @@ async function recordSegment({
     homeDir,
     tz,
 }) {
-    // Write nethackrc into homeDir
+    // Write nethackrc into the home directory.  A segment that names where
+    // its config file was (configfile_path) is played with it there, since
+    // the path appears on screen (the "Overwrite config file" prompt, a
+    // count of config-file errors).
+    if (typeof seg.configfile_path === 'string' && path.isAbsolute(seg.configfile_path)
+        && path.basename(seg.configfile_path) === '.nethackrc') {
+        homeDir = path.dirname(seg.configfile_path);
+    }
     await fs.mkdir(homeDir, { recursive: true });
     await fs.writeFile(path.join(homeDir, '.nethackrc'), seg.nethackrc || '');
     // Reset rng log
@@ -393,6 +418,7 @@ async function recordSegment({
     // <install>/save/.  Clearing between segments would destroy that
     // save file and turn the restore into a fresh game.
     if (isFirstSegment) await clearStaleState(installDir);
+    else await clearAbandonedGame(installDir);
 
     const playerName = parseNethackrcName(seg.nethackrc) ?? '';
     const args = ['-u', playerName];
@@ -402,6 +428,7 @@ async function recordSegment({
         NETHACKDIR: installDir,
         HACKDIR: installDir,
         HOME: homeDir,
+        ...(typeof seg.unix_username === 'string' ? { USER: seg.unix_username, LOGNAME: seg.unix_username } : {}),
         TERM: 'xterm-256color',
         TZ: tz,
         NETHACK_NO_DELAY: '1',
@@ -579,6 +606,16 @@ async function exists(p) {
     catch { return false; }
 }
 
+// The zone a segment was recorded in: its tzOffset (minutes west of UTC) as a
+// fixed-offset zone, so the game's local time does not follow daylight saving
+// on the recording day, or the default zone for an older recording with none.
+function segmentTimezone(seg, fallback) {
+    if (!Number.isInteger(seg.tzOffset)) return fallback;
+    if (seg.tzOffset % 60 !== 0) throw new Error(`tzOffset ${seg.tzOffset} is not a whole number of hours`);
+    const hours = seg.tzOffset / 60;
+    return hours === 0 ? 'Etc/UTC' : `Etc/GMT${hours > 0 ? '+' : '-'}${Math.abs(hours)}`;
+}
+
 async function main() {
     const argv = process.argv.slice(2);
     if (argv.length < 1 || argv[0] === '-h' || argv[0] === '--help') {
@@ -616,7 +653,7 @@ async function main() {
                 installDir,
                 rngLogPath,
                 homeDir,
-                tz,
+                tz: segmentTimezone(seg, tz),
             });
             const out = {
                 seed: seg.seed,
